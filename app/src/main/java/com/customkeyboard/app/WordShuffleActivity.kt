@@ -180,6 +180,18 @@ class WordShuffleActivity : AppCompatActivity() {
             Toast.makeText(this, "از پارت بعدی، هر پارت $count خط می‌شه", Toast.LENGTH_SHORT).show()
         }
 
+        holder.chkSmartParagraph.setOnCheckedChangeListener(null)
+        holder.chkSmartParagraph.isChecked = isSmartParagraphEnabled()
+        holder.chkSmartParagraph.setOnCheckedChangeListener { _, checked ->
+            getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean("smart_paragraph", checked).apply()
+            Toast.makeText(
+                this,
+                if (checked) "چینش هوشمند روشن شد" else "چینش هوشمند خاموش شد",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         holder.btnGenerate.setOnClickListener {
             generateNextParagraph(holder)
         }
@@ -455,12 +467,13 @@ class WordShuffleActivity : AppCompatActivity() {
         val duplicatePercent = PrefsHelper.getLetterDuplicatePercent(this)
         val removePercent = PrefsHelper.getLetterRemovePercent(this)
         val lastWord = PrefsHelper.getLastWord(this)
+        val smart = isSmartParagraphEnabled()
 
         worker.execute {
             var markedText: String? = null
             var partNumber = 0
             try {
-                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord)
+                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord, smart)
                 PrefsHelper.setLastWord(this, lastChosen)
                 partNumber = WordShuffleStore.addParagraph(this, text)
                 markedText = text
@@ -496,7 +509,8 @@ class WordShuffleActivity : AppCompatActivity() {
         wordsPerPart: Int,
         duplicatePercent: Int,
         removePercent: Int,
-        lastWord: String?
+        lastWord: String?,
+        smart: Boolean
     ): Pair<String, String?> {
         val rnd = Random(System.nanoTime())
         val used = WordShuffleStore.usedPairs(this)
@@ -524,10 +538,18 @@ class WordShuffleActivity : AppCompatActivity() {
         var prevHash = if (lastWord != null) WordShuffleStore.wordHash(lastWord) else 0L
         var lastChosen: String? = lastWord
 
-        val sb = StringBuilder(wordsPerPart * 8)
-        var count = 0
         var newKeys = LongArray(minOf(wordsPerPart, 1 shl 16).coerceAtLeast(16))
         var newCount = 0
+        fun recordNew(key: Long) {
+            if (newCount == newKeys.size) newKeys = newKeys.copyOf(newKeys.size * 2)
+            newKeys[newCount++] = key
+        }
+
+        val outIds = IntArray(wordsPerPart)
+        val outViolation = BooleanArray(wordsPerPart)
+        // تو حالت هوشمند، جفت‌ها بعد از چینش نهایی ثبت می‌شن؛ این مجموعه فقط برای انتخابِ تو همین پارته
+        val thisRun = HashSet<Long>()
+        var count = 0
 
         val pool = IntArray(ids.size)
         while (count < wordsPerPart) {
@@ -542,7 +564,8 @@ class WordShuffleActivity : AppCompatActivity() {
                     chosen = 0
                 } else {
                     for (i in 0 until poolSize) {
-                        if (!used.contains(WordShuffleStore.pairKey(prevHash, hashes[pool[i]]))) {
+                        val key = WordShuffleStore.pairKey(prevHash, hashes[pool[i]])
+                        if (!used.contains(key) && !thisRun.contains(key)) {
                             chosen = i
                             break
                         }
@@ -557,19 +580,17 @@ class WordShuffleActivity : AppCompatActivity() {
                 System.arraycopy(pool, chosen + 1, pool, chosen, poolSize - chosen - 1)
                 poolSize--
 
-                if (count > 0) sb.append(' ')
-                if (violation) sb.append(MARK)
-                sb.append(display[wordId])
-                if (violation) sb.append(MARK)
-
                 val h = hashes[wordId]
                 if (havePrev) {
                     val key = WordShuffleStore.pairKey(prevHash, h)
-                    if (used.add(key)) {
-                        if (newCount == newKeys.size) newKeys = newKeys.copyOf(newKeys.size * 2)
-                        newKeys[newCount++] = key
+                    if (smart) {
+                        thisRun.add(key)
+                    } else if (used.add(key)) {
+                        recordNew(key)
                     }
                 }
+                outIds[count] = wordId
+                outViolation[count] = violation && !smart
                 prevHash = h
                 havePrev = true
                 lastChosen = distinct[wordId]
@@ -577,9 +598,48 @@ class WordShuffleActivity : AppCompatActivity() {
             }
         }
 
+        val sb = StringBuilder(wordsPerPart * 8)
+        if (!smart) {
+            for (i in 0 until count) {
+                if (i > 0) sb.append(' ')
+                if (outViolation[i]) sb.append(MARK)
+                sb.append(display[outIds[i]])
+                if (outViolation[i]) sb.append(MARK)
+            }
+        } else {
+            // چینش هوشمند: فاعل اول، فعل آخر
+            val tokens = ArrayList<PersianGrammar.Token>(count)
+            for (i in 0 until count) tokens.add(PersianGrammar.Token(outIds[i], distinct[outIds[i]]))
+            val slots = PersianGrammar.arrange(tokens, rnd)
+
+            // جفت‌های تکراری روی چینشِ نهایی بررسی و ثبت می‌شن
+            var prevH = if (lastWord != null) WordShuffleStore.wordHash(lastWord) else 0L
+            var hasPrev = lastWord != null
+            for (slot in slots) {
+                val id = slot.token.id
+                val h = hashes[id]
+                var violation = false
+                if (hasPrev) {
+                    val key = WordShuffleStore.pairKey(prevH, h)
+                    if (used.contains(key)) violation = true
+                    if (used.add(key)) recordNew(key)
+                }
+                prevH = h
+                hasPrev = true
+                if (violation) sb.append(MARK)
+                sb.append(display[id])
+                if (violation) sb.append(MARK)
+                sb.append(slot.suffix)
+            }
+            if (slots.isNotEmpty()) lastChosen = distinct[slots.last().token.id]
+        }
+
         WordShuffleStore.persistNewPairs(this, newKeys, newCount)
         return sb.toString() to lastChosen
     }
+
+    private fun isSmartParagraphEnabled(): Boolean =
+        getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE).getBoolean("smart_paragraph", false)
 
     // یه حرفِ تصادفیِ کلمه رو دوبار می‌کنه (مثلاً سلام ← سلاام)، بدون به‌هم‌ریختنِ بقیه‌ی حروف یا ترتیبشون
     private fun duplicateRandomLetter(word: String, rnd: Random): String {
