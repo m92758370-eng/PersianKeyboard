@@ -21,11 +21,16 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.util.concurrent.Executors
 import kotlin.random.Random
 
 class WordShuffleActivity : AppCompatActivity() {
 
     private val currentWords = mutableListOf<String>()
+
+    // کارهای سنگین (خوندن/ساختن پارت) تو این ترد انجام می‌شن تا صفحه هیچ‌وقت قفل نکنه
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var isGenerating = false
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var adapter: WordShuffleAdapter
@@ -64,19 +69,33 @@ class WordShuffleActivity : AppCompatActivity() {
     }
 
     private fun loadSavedParagraphsIntoAdapter() {
-        val paragraphs = PrefsHelper.getParagraphs(this)
-        adapter.partsData.clear()
-        // جدیدترین پارت (آخرین ایندکس) اول لیست قرار می‌گیره تا بالای صفحه دیده بشه
-        for (i in paragraphs.indices.reversed()) {
-            adapter.partsData.add((i + 1) to paragraphs[i])
+        worker.execute {
+            val paragraphs = try {
+                WordShuffleStore.loadParagraphs(this)
+            } catch (t: Throwable) {
+                emptyList()
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                adapter.partsData.clear()
+                // جدیدترین پارت (آخرین ایندکس) اول لیست قرار می‌گیره تا بالای صفحه دیده بشه
+                for (i in paragraphs.indices.reversed()) {
+                    adapter.partsData.add((i + 1) to paragraphs[i])
+                }
+                adapter.notifyDataSetChanged()
+            }
         }
-        adapter.notifyDataSetChanged()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        worker.shutdown()
     }
 
     // این تابع از داخل WordShuffleAdapter صدا زده می‌شه تا ردیف هدر (همه‌ی دکمه‌ها) پر بشه
     fun bindHeader(holder: WordShuffleAdapter.HeaderViewHolder) {
         holder.txtWordCount.text = "تعداد کلمات فعلی: ${currentWords.size}"
-        holder.txtParagraphCount.text = "پارت تولید شده: ${PrefsHelper.getParagraphs(this).size}"
+        holder.txtParagraphCount.text = "پارت تولید شده: ${WordShuffleStore.cachedParagraphCount}"
 
         holder.btnAddWord.setOnClickListener {
             val word = holder.edtManualWord.text.toString().trim()
@@ -153,8 +172,8 @@ class WordShuffleActivity : AppCompatActivity() {
         holder.edtWordsPerPart.setText(PrefsHelper.getWordsPerPart(this).toString())
         holder.btnSaveWordsPerPart.setOnClickListener {
             val count = holder.edtWordsPerPart.text.toString().toIntOrNull()
-            if (count == null || count < 1) {
-                Toast.makeText(this, "یه عددِ درست (حداقل ۱) بنویس", Toast.LENGTH_SHORT).show()
+            if (count == null || count < 1 || count > 50000) {
+                Toast.makeText(this, "یه عددِ درست بین ۱ تا ۵۰۰۰۰ بنویس", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             PrefsHelper.setWordsPerPart(this, count)
@@ -166,7 +185,7 @@ class WordShuffleActivity : AppCompatActivity() {
         }
 
         holder.btnResetProgress.setOnClickListener {
-            PrefsHelper.clearParagraphs(this)
+            WordShuffleStore.clearParagraphs(this)
             adapter.partsData.clear()
             adapter.notifyDataSetChanged()
             holder.txtParagraphCount.text = "پارت تولید شده: 0"
@@ -185,7 +204,7 @@ class WordShuffleActivity : AppCompatActivity() {
         holder.edtPartText.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) {
                 val newPlain = holder.edtPartText.text.toString()
-                PrefsHelper.updateParagraph(this, partNumber - 1, newPlain)
+                WordShuffleStore.updateParagraph(this, partNumber - 1, newPlain)
                 val idx = adapter.partsData.indexOfFirst { it.first == partNumber }
                 if (idx != -1) {
                     adapter.partsData[idx] = partNumber to newPlain
@@ -205,7 +224,7 @@ class WordShuffleActivity : AppCompatActivity() {
                 .setTitle("حذف پارت $partNumber")
                 .setMessage("این پارت پاک می‌شه و دیگه قابل بازگشت نیست. مطمئنی؟")
                 .setPositiveButton("حذف کن") { _, _ ->
-                    PrefsHelper.deleteParagraphAt(this, partNumber - 1)
+                    WordShuffleStore.deleteParagraphAt(this, partNumber - 1)
                     loadSavedParagraphsIntoAdapter()
                     Toast.makeText(this, "پارت حذف شد", Toast.LENGTH_SHORT).show()
                 }
@@ -423,89 +442,143 @@ class WordShuffleActivity : AppCompatActivity() {
             Toast.makeText(this, "حداقل ۲ کلمه لازمه", Toast.LENGTH_SHORT).show()
             return
         }
+        if (isGenerating) {
+            Toast.makeText(this, "صبر کن، پارت قبلی داره ساخته می‌شه...", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isGenerating = true
+        holder.btnGenerate.isEnabled = false
 
-        val usedPairs = PrefsHelper.getUsedPairs(this).toMutableSet()
-        val newPairsThisRun = mutableListOf<Pair<String, String>>()
+        // همه‌ی ورودی‌ها رو همین‌جا (تو ترد اصلی) کپی می‌کنیم و ساختنِ پارت تو ترد پس‌زمینه انجام می‌شه
+        val wordsSnapshot = currentWords.toList()
         val wordsPerPart = PrefsHelper.getWordsPerPart(this)
-        val resultWords = mutableListOf<String>()
-        val violationIndices = mutableSetOf<Int>()
-
-        // ادامه از آخرین کلمه‌ی پارت قبلی (حتی اگه از جلسه‌ی قبل باشه)
-        var previous: String? = PrefsHelper.getLastWord(this)
-        val rnd = Random(System.nanoTime())
-
-        // برای این پارت، هر کلمه فقط یه‌بار تصمیم می‌گیره که «تمیز» بمونه، یه حرفش تکرار بشه،
-        // یا یه حرفش حذف بشه — این دو قابلیت کاملاً مستقل و بی‌ربط به همن: یه کلمه فقط حداکثر
-        // یکیشون رو می‌گیره، هیچ‌وقت هم‌زمان هر دوتا رو نمی‌گیره. همین شکل تو کل این پارت ثابت
-        // می‌مونه؛ پارتِ بعدی دوباره تصمیم می‌گیره
         val duplicatePercent = PrefsHelper.getLetterDuplicatePercent(this)
         val removePercent = PrefsHelper.getLetterRemovePercent(this)
-        val wordVariants = mutableMapOf<String, String>()
-        for (word in currentWords.distinct()) {
+        val lastWord = PrefsHelper.getLastWord(this)
+
+        worker.execute {
+            var markedText: String? = null
+            var partNumber = 0
+            try {
+                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord)
+                PrefsHelper.setLastWord(this, lastChosen)
+                partNumber = WordShuffleStore.addParagraph(this, text)
+                markedText = text
+            } catch (t: Throwable) {
+                markedText = null
+            }
+            runOnUiThread {
+                isGenerating = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                holder.btnGenerate.isEnabled = true
+                val text = markedText
+                if (text == null) {
+                    Toast.makeText(this, "خطا تو ساختنِ پارت؛ دوباره امتحان کن", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                // پارت جدید همیشه اول لیست (بالای صفحه) اضافه می‌شه، پارت‌های قبلی پایین می‌رن
+                adapter.partsData.add(0, partNumber to text)
+                adapter.notifyItemInserted(1) // آیتم 0 هدره، پس پارت جدید می‌شه آیتم 1
+                recyclerView.scrollToPosition(0)
+                holder.txtParagraphCount.text = "پارت تولید شده: ${WordShuffleStore.cachedParagraphCount}"
+            }
+        }
+    }
+
+    /**
+     * متنِ نشونه‌دارِ یه پارت رو می‌سازه. (تو ترد پس‌زمینه اجرا می‌شه)
+     * با لیست‌های چندهزارکلمه‌ای هم سریعه: کلمه‌ها به عدد تبدیل می‌شن و جفت‌های مصرف‌شده
+     * فقط به‌صورت هشِ ۶۴بیتی نگه داشته می‌شن.
+     * خروجی: متن + آخرین کلمه‌ی انتخاب‌شده
+     */
+    private fun buildPartText(
+        words: List<String>,
+        wordsPerPart: Int,
+        duplicatePercent: Int,
+        removePercent: Int,
+        lastWord: String?
+    ): Pair<String, String?> {
+        val rnd = Random(System.nanoTime())
+        val used = WordShuffleStore.usedPairs(this)
+
+        // کلمه‌های یکتا + هشِ هرکدوم
+        val distinct = words.distinct()
+        val indexOf = HashMap<String, Int>(distinct.size * 2)
+        for ((i, w) in distinct.withIndex()) indexOf[w] = i
+        val hashes = LongArray(distinct.size) { WordShuffleStore.wordHash(distinct[it]) }
+        val ids = IntArray(words.size) { indexOf[words[it]]!! }
+
+        // برای این پارت، هر کلمه فقط یه‌بار تصمیم می‌گیره که «تمیز» بمونه، یه حرفش تکرار بشه،
+        // یا یه حرفش حذف بشه — این دو قابلیت کاملاً مستقل از همن: یه کلمه حداکثر یکیشون رو می‌گیره
+        val display = Array(distinct.size) { i ->
+            val word = distinct[i]
             val roll = rnd.nextInt(100)
-            wordVariants[word] = when {
+            when {
                 roll < duplicatePercent -> duplicateRandomLetter(word, rnd)
                 roll < duplicatePercent + removePercent -> removeRandomLetter(word, rnd)
                 else -> word
             }
         }
 
-        while (resultWords.size < wordsPerPart) {
-            val pool = currentWords.shuffled(rnd).toMutableList()
-            while (pool.isNotEmpty() && resultWords.size < wordsPerPart) {
-                var chosenIndex = -1
-                for (i in pool.indices) {
-                    val candidate = pool[i]
-                    val pairKey = if (previous != null) previous!! to candidate else null
-                    if (pairKey == null || pairKey !in usedPairs) {
-                        chosenIndex = i
-                        break
+        var havePrev = lastWord != null
+        var prevHash = if (lastWord != null) WordShuffleStore.wordHash(lastWord) else 0L
+        var lastChosen: String? = lastWord
+
+        val sb = StringBuilder(wordsPerPart * 8)
+        var count = 0
+        var newKeys = LongArray(minOf(wordsPerPart, 1 shl 16).coerceAtLeast(16))
+        var newCount = 0
+
+        val pool = IntArray(ids.size)
+        while (count < wordsPerPart) {
+            // یه دور تازه: همه‌ی کلمه‌ها به ترتیب تصادفی
+            val order = ids.indices.shuffled(rnd)
+            for (i in order.indices) pool[i] = ids[order[i]]
+            var poolSize = pool.size
+
+            while (poolSize > 0 && count < wordsPerPart) {
+                var chosen = -1
+                if (!havePrev) {
+                    chosen = 0
+                } else {
+                    for (i in 0 until poolSize) {
+                        if (!used.contains(WordShuffleStore.pairKey(prevHash, hashes[pool[i]]))) {
+                            chosen = i
+                            break
+                        }
                     }
                 }
-                if (chosenIndex == -1) {
-                    chosenIndex = 0
-                    if (previous != null) {
-                        violationIndices.add(resultWords.size)
+                var violation = false
+                if (chosen == -1) {
+                    chosen = 0
+                    violation = true
+                }
+                val wordId = pool[chosen]
+                System.arraycopy(pool, chosen + 1, pool, chosen, poolSize - chosen - 1)
+                poolSize--
+
+                if (count > 0) sb.append(' ')
+                if (violation) sb.append(MARK)
+                sb.append(display[wordId])
+                if (violation) sb.append(MARK)
+
+                val h = hashes[wordId]
+                if (havePrev) {
+                    val key = WordShuffleStore.pairKey(prevHash, h)
+                    if (used.add(key)) {
+                        if (newCount == newKeys.size) newKeys = newKeys.copyOf(newKeys.size * 2)
+                        newKeys[newCount++] = key
                     }
                 }
-                val chosen = pool.removeAt(chosenIndex)
-                resultWords.add(chosen)
-                if (previous != null) {
-                    val pairKey = previous!! to chosen
-                    usedPairs.add(pairKey)
-                    newPairsThisRun.add(pairKey)
-                }
-                previous = chosen
+                prevHash = h
+                havePrev = true
+                lastChosen = distinct[wordId]
+                count++
             }
         }
 
-        PrefsHelper.addUsedPairs(this, newPairsThisRun)
-        PrefsHelper.setLastWord(this, previous)
-
-        // به‌جای Spannable موقتی، یه متن ساده با نشونه‌ی MARK دور کلمات تکراری می‌سازیم
-        // که قابل ذخیره‌سازیه و بعد از بستن برنامه هم خط قرمزها از بین نمی‌ره
-        val markedBuilder = StringBuilder()
-        for ((index, word) in resultWords.withIndex()) {
-            val isViolation = index in violationIndices
-            val displayWord = wordVariants[word] ?: word
-            if (isViolation) markedBuilder.append(MARK)
-            markedBuilder.append(displayWord)
-            if (isViolation) markedBuilder.append(MARK)
-            if (index != resultWords.size - 1) {
-                markedBuilder.append(" ")
-            }
-        }
-        val markedText = markedBuilder.toString()
-
-        PrefsHelper.addParagraph(this, markedText)
-        val partNumber = PrefsHelper.getParagraphs(this).size
-
-        // پارت جدید همیشه اول لیست (بالای صفحه) اضافه می‌شه، پارت‌های قبلی پایین می‌رن
-        adapter.partsData.add(0, partNumber to markedText)
-        adapter.notifyItemInserted(1) // آیتم 0 هدره، پس پارت جدید می‌شه آیتم 1
-        recyclerView.scrollToPosition(0)
-
-        holder.txtParagraphCount.text = "پارت تولید شده: ${PrefsHelper.getParagraphs(this).size}"
+        WordShuffleStore.persistNewPairs(this, newKeys, newCount)
+        return sb.toString() to lastChosen
     }
 
     // یه حرفِ تصادفیِ کلمه رو دوبار می‌کنه (مثلاً سلام ← سلاام)، بدون به‌هم‌ریختنِ بقیه‌ی حروف یا ترتیبشون
