@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -64,6 +65,7 @@ class WordShuffleAdapter(
         val btnSaveTypoPercents: Button = view.findViewById(R.id.btnSaveTypoPercents)
         val edtWordsPerPart: EditText = view.findViewById(R.id.edtWordsPerPart)
         val btnSaveWordsPerPart: Button = view.findViewById(R.id.btnSaveWordsPerPart)
+        val chkSmartParagraph: CheckBox = view.findViewById(R.id.chkSmartParagraph)
         val btnGenerate: Button = view.findViewById(R.id.btnGenerate)
         val txtParagraphCount: TextView = view.findViewById(R.id.txtParagraphCount)
         val btnResetProgress: Button = view.findViewById(R.id.btnResetProgress)
