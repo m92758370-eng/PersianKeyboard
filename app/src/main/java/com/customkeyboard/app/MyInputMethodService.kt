@@ -32,6 +32,7 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     private var lastSuggestionPrefix: String = ""
 
     private val handler = Handler(Looper.getMainLooper())
+    private val HOLD_PREVIEW_MS = 350L // مدتِ نگه داشتنِ کلید تو تایپ خودکار برای کاراکترهای فشارِ طولانی (مثل ئ)
 
     private var autoTypeRunning = false
     private var autoTypeIndex = 0
@@ -514,16 +515,33 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
         handler.postDelayed({
             if (!autoTypeRunning) return@postDelayed
             val ch = autoTypeChars[autoTypeIndex]
-            currentInputConnection?.commitText(ch, 1)
-            keyboardView.highlightKey(ch)
-            autoTypeIndex++
-            PrefsHelper.setAutoTypeProgress(this, autoTypeIndex)
-            scheduleNextChar()
+            // کاراکترهایی که با نگه داشتنِ یه کلید تایپ می‌شن (مثل ئ): اول روی کلید (ی) نگه می‌داره و حباب رو نشون می‌ده
+            if (keyboardView.showHoldPreview(ch)) {
+                handler.postDelayed({
+                    if (!autoTypeRunning) {
+                        keyboardView.hideHoldPreview()
+                        return@postDelayed
+                    }
+                    typeAutoChar(ch, true)
+                }, HOLD_PREVIEW_MS)
+            } else {
+                typeAutoChar(ch, false)
+            }
         }, delay)
+    }
+
+    private fun typeAutoChar(ch: String, held: Boolean) {
+        currentInputConnection?.commitText(ch, 1)
+        if (held) keyboardView.hideHoldPreview() else keyboardView.highlightKey(ch)
+        updateSuggestions() // نوارِ پیشنهادی تو تایپ خودکار هم کار کنه
+        autoTypeIndex++
+        PrefsHelper.setAutoTypeProgress(this, autoTypeIndex)
+        scheduleNextChar()
     }
 
     private fun pauseAutoType() {
         autoTypeRunning = false
+        keyboardView.hideHoldPreview()
         keyboardView.keepScreenOn = false
         handler.removeCallbacksAndMessages(null)
     }
