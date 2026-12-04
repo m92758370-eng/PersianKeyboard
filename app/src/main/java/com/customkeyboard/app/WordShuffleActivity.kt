@@ -538,12 +538,13 @@ class WordShuffleActivity : AppCompatActivity() {
 
         // برای این پارت، هر کلمه فقط یه‌بار تصمیم می‌گیره که «تمیز» بمونه، یه حرفش تکرار بشه،
         // یا یه حرفش حذف بشه — این دو قابلیت کاملاً مستقل از همن: یه کلمه حداکثر یکیشون رو می‌گیره
+        val isLong = BooleanArray(distinct.size) { fullTypoLong && distinct[it].trim().contains(Regex("\\s+")) }
         val display = Array(distinct.size) { i ->
             val word = distinct[i]
             val roll = rnd.nextInt(100)
             // عبارت‌های چندکلمه‌ای (وقتی گزینه‌ش روشنه): هم تکرار حرف هم حذف حرف، صددرصد
-            if (fullTypoLong && word.trim().contains(Regex("\\s+"))) {
-                applyBothTypos(word, rnd)
+            if (isLong[i]) {
+                word // نسخه‌ی تغییردار برای هر بار ظاهر شدن جدا ساخته می‌شه (پایین‌تر)
             } else when {
                 roll < duplicatePercent -> duplicateRandomLetter(word, rnd)
                 roll < duplicatePercent + removePercent -> removeRandomLetter(word, rnd)
@@ -615,12 +616,15 @@ class WordShuffleActivity : AppCompatActivity() {
             }
         }
 
+        // عبارت‌های چندکلمه‌ای هر بار که تو پارت میان، یه شکل تازه و متفاوت می‌گیرن
+        fun shown(id: Int): String = if (isLong[id]) applyBothTypos(distinct[id], rnd) else display[id]
+
         val sb = StringBuilder(wordsPerPart * 8)
         if (!smart) {
             for (i in 0 until count) {
                 if (i > 0) sb.append(' ')
                 if (outViolation[i]) sb.append(MARK)
-                sb.append(display[outIds[i]])
+                sb.append(shown(outIds[i]))
                 if (outViolation[i]) sb.append(MARK)
             }
         } else {
@@ -644,7 +648,7 @@ class WordShuffleActivity : AppCompatActivity() {
                 prevH = h
                 hasPrev = true
                 if (violation) sb.append(MARK)
-                sb.append(display[id])
+                sb.append(shown(id))
                 if (violation) sb.append(MARK)
                 sb.append(slot.suffix)
             }
@@ -658,21 +662,42 @@ class WordShuffleActivity : AppCompatActivity() {
     private fun isFullTypoOnLongEnabled(): Boolean =
         getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE).getBoolean("full_typo_long", false)
 
-    // روی یه عبارتِ چندکلمه‌ای: یه حرف تکرار می‌شه و یه حرفِ دیگه حذف می‌شه (هر دو، صددرصد).
-    // فقط حرف‌ها انتخاب می‌شن، نه فاصله یا نیم‌فاصله
+    // روی یه عبارتِ چندکلمه‌ای: چند کلمه‌ی مختلفش (۲ تا ۴ تا) انتخاب می‌شن و روی هرکدوم یه حرفِ تصادفی
+    // یا تکرار می‌شه یا حذف؛ حداقل یه تکرار و یه حذف هست. کلمه‌ها، حرف‌ها و نوع تغییر هر بار فرق می‌کنه.
+    // فقط حرف‌ها دست می‌خورن، نه فاصله و نیم‌فاصله
     private fun applyBothTypos(phrase: String, rnd: Random): String {
-        val letterIdx = phrase.indices.filter { phrase[it].isLetter() }
-        if (letterIdx.size < 2) return phrase
-        val dupAt = letterIdx[rnd.nextInt(letterIdx.size)]
-        val others = letterIdx.filter { it != dupAt }
-        if (others.isEmpty()) return phrase
-        val removeAt = others[rnd.nextInt(others.size)]
-        val sb = StringBuilder(phrase.length + 1)
-        for (i in phrase.indices) {
-            if (i == removeAt) continue
-            sb.append(phrase[i])
-            if (i == dupAt) sb.append(phrase[i])
+        val matches = Regex("\\S+").findAll(phrase).toList()
+        if (matches.size < 2) return phrase
+
+        val maxK = minOf(matches.size, 4)
+        val k = if (maxK == 2) 2 else 2 + rnd.nextInt(maxK - 1)
+        val chosen = matches.indices.shuffled(rnd).take(k)
+
+        // نوع تغییر: ۰ = تکرار، ۱ = حذف؛ اولی تکرار و دومی حذف تضمین می‌شه، بقیه تصادفی
+        val types = List(k) { if (it == 0) 0 else if (it == 1) 1 else rnd.nextInt(2) }.shuffled(rnd)
+
+        val changed = HashMap<Int, String>()
+        for ((n, wordIndex) in chosen.withIndex()) {
+            val w = matches[wordIndex].value
+            val letters = w.indices.filter { w[it].isLetter() }
+            if (letters.isEmpty()) continue
+            val at = letters[rnd.nextInt(letters.size)]
+            val canRemove = letters.size >= 2
+            changed[wordIndex] = if (types[n] == 1 && canRemove) {
+                w.substring(0, at) + w.substring(at + 1)
+            } else {
+                w.substring(0, at + 1) + w[at] + w.substring(at + 1)
+            }
         }
+
+        val sb = StringBuilder()
+        var cursor = 0
+        for ((i, m) in matches.withIndex()) {
+            sb.append(phrase, cursor, m.range.first)
+            sb.append(changed[i] ?: m.value)
+            cursor = m.range.last + 1
+        }
+        sb.append(phrase, cursor, phrase.length)
         return sb.toString()
     }
 
