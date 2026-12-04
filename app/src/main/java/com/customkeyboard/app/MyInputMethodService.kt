@@ -531,6 +531,8 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     }
 
     private fun typeAutoChar(ch: String, held: Boolean) {
+        // مثل تایپ دستی: وقتی کلمه با فاصله/اینتر تموم می‌شه، به دیکشنری اضافه می‌شه
+        if (ch == " " || ch == "\n") learnCurrentWord()
         currentInputConnection?.commitText(ch, 1)
         if (held) keyboardView.hideHoldPreview() else keyboardView.highlightKey(ch)
         updateSuggestions() // نوارِ پیشنهادی تو تایپ خودکار هم کار کنه
