@@ -65,6 +65,7 @@ class WordShuffleAdapter(
         val btnSaveTypoPercents: Button = view.findViewById(R.id.btnSaveTypoPercents)
         val edtWordsPerPart: EditText = view.findViewById(R.id.edtWordsPerPart)
         val btnSaveWordsPerPart: Button = view.findViewById(R.id.btnSaveWordsPerPart)
+        val chkFullTypoLong: CheckBox = view.findViewById(R.id.chkFullTypoLong)
         val chkSmartParagraph: CheckBox = view.findViewById(R.id.chkSmartParagraph)
         val btnGenerate: Button = view.findViewById(R.id.btnGenerate)
         val txtParagraphCount: TextView = view.findViewById(R.id.txtParagraphCount)
