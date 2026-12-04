@@ -63,6 +63,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
 
     /** از سرویسِ کیبورد صدا زده می‌شه تا نوار بالا بینِ حالتِ عادی و حالتِ پیشنهادها سوییچ کنه. */
     fun setSuggestions(suggestions: List<String>) {
+        if (suggestions == currentSuggestions) return // تغییری نکرده؛ بی‌خود دوباره نساز (تایپ خودکارِ سریع)
         currentSuggestions = suggestions
         if (width > 0 && height > 0) {
             rebuildKeys(width, height)
@@ -153,9 +154,83 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
         val alt = key?.let { longPressAltFor(it.label) }
         if (key != null && alt != null) {
             letterLongPressTriggered = true
-            flashKey(key.label)
-            listener?.onCommitText(alt)
+            showPopup(key, alt) // حباب بالای کلید؛ با برداشتنِ انگشت تایپ می‌شه
         }
+    }
+
+    // ---------- حبابِ فشارِ طولانی (مثل کیبورد شیائومی: ی رو نگه می‌داری، ئ بالاش میاد) ----------
+    private var popupKey: KeyRect? = null
+    private var popupText: String? = null
+    private val popupBgPaint = Paint().apply {
+        color = Color.parseColor("#F2323232")
+        isAntiAlias = true
+    }
+    private val popupStrokePaint = Paint().apply {
+        color = Color.parseColor("#66FFFFFF")
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * context.resources.displayMetrics.density
+        isAntiAlias = true
+    }
+
+    private fun showPopup(key: KeyRect, text: String) {
+        flashStepRunnable?.let { handler.removeCallbacks(it) }
+        highlightPaint.color = PrefsHelper.getFlashColor(context)
+        highlightedLabel = key.label // خودِ کلید تا وقتی نگه داشته شده روشن می‌مونه
+        highlightAlpha = 255
+        popupKey = key
+        popupText = text
+        invalidate()
+    }
+
+    private fun hidePopup(flash: Boolean) {
+        val key = popupKey ?: return
+        popupKey = null
+        popupText = null
+        if (flash) {
+            flashKey(key.label) // روشنِ کلید آروم محو می‌شه
+        } else {
+            highlightedLabel = null
+            invalidate()
+        }
+    }
+
+    /**
+     * تایپ خودکار: اگه این کاراکتر با فشارِ طولانیِ یه کلید تایپ می‌شه (مثلاً ئ با نگه داشتنِ ی)،
+     * حباب رو نشون می‌ده و true برمی‌گردونه تا سرویس چند لحظه صبر کنه و بعد کاراکتر رو تایپ کنه.
+     */
+    fun showHoldPreview(char: String): Boolean {
+        if (!usePersian || mode != KeyboardMode.LETTERS) return false
+        val baseLabel = KeyboardLayouts.PERSIAN_LONG_PRESS.entries.firstOrNull { it.value == char }?.key ?: return false
+        val key = keys.firstOrNull { it.type == KeyType.LETTER && it.label == baseLabel } ?: return false
+        showPopup(key, char)
+        return true
+    }
+
+    fun hideHoldPreview() {
+        hidePopup(true)
+    }
+
+    private fun drawPopup(canvas: Canvas) {
+        val key = popupKey ?: return
+        val text = popupText ?: return
+        val gap = 4f * density
+        val w = key.rect.width() * 1.2f
+        val h = key.rect.height() * 1.15f
+        var left = key.rect.centerX() - w / 2f
+        left = left.coerceIn(2f * density, (width - w - 2f * density).coerceAtLeast(2f * density))
+        var bottom = key.rect.top - gap
+        var top = bottom - h
+        if (top < 0f) { // ردیفِ بالا: جا کم بود، حباب رو تا لبه‌ی بالای کیبورد بیار پایین
+            top = 0f
+            bottom = h
+        }
+        val rect = RectF(left, top, left + w, bottom)
+        val corner = 10f * density
+        canvas.drawRoundRect(rect, corner, corner, popupBgPaint)
+        canvas.drawRoundRect(rect, corner, corner, popupStrokePaint)
+        val p = Paint(textPaint).apply { textSize = rowHeight * 0.5f }
+        val ty = rect.centerY() - (p.descent() + p.ascent()) / 2
+        canvas.drawText(text, rect.centerX(), ty, p)
     }
 
     // کاراکترِ جایگزینِ فشارِ طولانی برای یه حرف؛ فقط تو حالتِ فارسی + صفحه‌ی حروف فعاله
@@ -603,6 +678,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
                 }
             }
         }
+        drawPopup(canvas)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -688,6 +764,10 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
                     handler.removeCallbacks(letterLongPressRunnable)
                     if (!letterLongPressTriggered) {
                         letterPressedKey?.let { dispatchKey(it) }
+                    } else {
+                        val alt = letterPressedKey?.let { longPressAltFor(it.label) }
+                        hidePopup(true)
+                        if (alt != null) listener?.onCommitText(alt)
                     }
                     letterPressed = false
                     letterPressedKey = null
@@ -725,6 +805,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
                 }
                 if (letterPressed) {
                     handler.removeCallbacks(letterLongPressRunnable)
+                    hidePopup(false)
                     letterPressed = false
                     letterPressedKey = null
                 }
