@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -32,6 +33,10 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     private var lastSuggestionPrefix: String = ""
 
     private val handler = Handler(Looper.getMainLooper())
+    private var autoTypeNextAt = 0L            // زمانِ برنامه‌ریزی‌شده‌ی تایپِ بعدی (برای سرعتِ دقیق، حتی اگه کار سنگین باشه)
+    private var unsavedProgressChars = 0
+    private val autoWordBuffer = StringBuilder() // کلمه‌ی در حالِ تایپِ خودکار، بدون نیاز به خوندن از اپ
+    private var suggestionScheduled = false
     private val HOLD_PREVIEW_MS = 350L // مدتِ نگه داشتنِ کلید تو تایپ خودکار برای کاراکترهای فشارِ طولانی (مثل ئ)
 
     private var autoTypeRunning = false
@@ -389,6 +394,7 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         pauseAutoType()
+        WordDictionary.flush()
         if (::keyboardView.isInitialized) {
             keyboardView.setSuggestions(emptyList())
         }
@@ -488,6 +494,8 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
         PrefsHelper.setAutoTypeProgress(this, 0)
         autoTypeRunning = true
         keyboardView.keepScreenOn = true
+        autoWordBuffer.setLength(0)
+        autoTypeNextAt = SystemClock.uptimeMillis() + PrefsHelper.getAutoTypeDelayMs(this)
         Toast.makeText(this, "تایپ خودکار شروع شد", Toast.LENGTH_SHORT).show()
         scheduleNextChar()
     }
@@ -495,6 +503,8 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     private fun resumeAutoType() {
         autoTypeRunning = true
         keyboardView.keepScreenOn = true
+        autoWordBuffer.setLength(0)
+        autoTypeNextAt = SystemClock.uptimeMillis() + PrefsHelper.getAutoTypeDelayMs(this)
         scheduleNextChar()
     }
 
@@ -505,15 +515,21 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
             return
         }
         if (autoTypeIndex >= autoTypeChars.size) {
-            autoTypeRunning = false
-            keyboardView.keepScreenOn = false
-            PrefsHelper.setAutoTypeProgress(this, 0)
-            Toast.makeText(this, "تایپ خودکار تمام شد", Toast.LENGTH_SHORT).show()
+            finishAutoType()
             return
         }
-        val delay = PrefsHelper.getAutoTypeDelayMs(this)
-        handler.postDelayed({
-            if (!autoTypeRunning) return@postDelayed
+        val wait = (autoTypeNextAt - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        handler.postDelayed({ autoTypeTick() }, wait)
+    }
+
+    private fun autoTypeTick() {
+        if (!autoTypeRunning) return
+        val delay = PrefsHelper.getAutoTypeDelayMs(this).coerceAtLeast(1L)
+        keyboardView.autoTypeDelayHint = delay
+        // سرعت‌های خیلی بالا (کمتر از یه فریم): چند حرف تو یه تیک با هم تایپ می‌شن تا واقعاً به اون سرعت برسه
+        val perTick = if (delay < 16L) ((16L + delay - 1) / delay).toInt() else 1
+
+        if (perTick == 1) {
             val ch = autoTypeChars[autoTypeIndex]
             // کاراکترهایی که با نگه داشتنِ یه کلید تایپ می‌شن (مثل ئ): اول روی کلید (ی) نگه می‌داره و حباب رو نشون می‌ده
             if (keyboardView.showHoldPreview(ch)) {
@@ -522,29 +538,93 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
                         keyboardView.hideHoldPreview()
                         return@postDelayed
                     }
-                    typeAutoChar(ch, true)
+                    typeAutoChars(listOf(ch), true)
+                    finishTick(delay + HOLD_PREVIEW_MS)
                 }, HOLD_PREVIEW_MS)
-            } else {
-                typeAutoChar(ch, false)
+                return
             }
-        }, delay)
+            typeAutoChars(listOf(ch), false)
+        } else {
+            val end = minOf(autoTypeIndex + perTick, autoTypeChars.size)
+            typeAutoChars(autoTypeChars.subList(autoTypeIndex, end).toList(), false)
+        }
+        finishTick(delay * perTick)
     }
 
-    private fun typeAutoChar(ch: String, held: Boolean) {
-        // مثل تایپ دستی: وقتی کلمه با فاصله/اینتر تموم می‌شه، به دیکشنری اضافه می‌شه
-        if (ch == " " || ch == "\n") learnCurrentWord()
-        currentInputConnection?.commitText(ch, 1)
-        if (held) keyboardView.hideHoldPreview() else keyboardView.highlightKey(ch)
-        updateSuggestions() // نوارِ پیشنهادی تو تایپ خودکار هم کار کنه
-        autoTypeIndex++
-        PrefsHelper.setAutoTypeProgress(this, autoTypeIndex)
+    private fun finishTick(advanceMs: Long) {
+        autoTypeNextAt += advanceMs
+        // اگه عقب افتادیم (مثلاً اپ کند بود)، پشت‌سرهم جبران نکن تا تایپ «پرش» نکنه
+        val now = SystemClock.uptimeMillis()
+        if (autoTypeNextAt < now - 50L) autoTypeNextAt = now
         scheduleNextChar()
     }
 
+    private fun typeAutoChars(chars: List<String>, held: Boolean) {
+        for (c in chars) trackAutoWord(c)
+        // فقط یه commit برای کل دسته؛ هر commit یه تماس بین‌پردازشیه و گرونه
+        currentInputConnection?.commitText(if (chars.size == 1) chars[0] else chars.joinToString(""), 1)
+        val last = chars.last()
+        if (held) keyboardView.hideHoldPreview() else keyboardView.highlightKey(last)
+        autoTypeIndex += chars.size
+
+        // پیشرفت هر ۲۵ حرف ذخیره می‌شه، نه با هر حرف (نوشتنِ SharedPreferences سنگینه)
+        unsavedProgressChars += chars.size
+        if (unsavedProgressChars >= 25) {
+            PrefsHelper.setAutoTypeProgress(this, autoTypeIndex)
+            unsavedProgressChars = 0
+        }
+        scheduleSuggestionUpdate()
+    }
+
+    // کلمه‌ها رو خودمون جمع می‌کنیم (بدون خوندن از اپ) و با فاصله/اینتر به دیکشنری می‌دیم
+    private fun trackAutoWord(ch: String) {
+        if (ch == " " || ch == "\n") {
+            if (autoWordBuffer.isNotEmpty()) {
+                WordDictionary.recordTyped(this, autoWordBuffer.toString())
+                autoWordBuffer.setLength(0)
+            }
+        } else if (ch.length == 1 && ch[0] in '\u0600'..'\u06FF') {
+            autoWordBuffer.append(ch)
+        } else {
+            autoWordBuffer.setLength(0)
+        }
+    }
+
+    // خوندنِ متنِ اپ برای پیشنهادها گرونه؛ تو تایپ خودکار حداکثر هر ۲۵۰ میلی‌ثانیه یه بار انجام می‌شه
+    private fun scheduleSuggestionUpdate() {
+        if (suggestionScheduled) return
+        suggestionScheduled = true
+        handler.postDelayed({
+            suggestionScheduled = false
+            if (autoTypeRunning) updateSuggestions()
+        }, 250L)
+    }
+
+    private fun finishAutoType() {
+        autoTypeRunning = false
+        keyboardView.keepScreenOn = false
+        keyboardView.autoTypeDelayHint = 0L
+        keyboardView.clearFlash()
+        PrefsHelper.setAutoTypeProgress(this, 0)
+        unsavedProgressChars = 0
+        autoWordBuffer.setLength(0)
+        updateSuggestions()
+        Toast.makeText(this, "تایپ خودکار تمام شد", Toast.LENGTH_SHORT).show()
+    }
+
     private fun pauseAutoType() {
+        val wasRunning = autoTypeRunning
         autoTypeRunning = false
         keyboardView.hideHoldPreview()
         keyboardView.keepScreenOn = false
+        keyboardView.autoTypeDelayHint = 0L
         handler.removeCallbacksAndMessages(null)
+        suggestionScheduled = false
+        if (wasRunning) {
+            PrefsHelper.setAutoTypeProgress(this, autoTypeIndex) // جای توقف رو همیشه ذخیره کن
+            unsavedProgressChars = 0
+            WordDictionary.flush()
+            updateSuggestions()
+        }
     }
 }
