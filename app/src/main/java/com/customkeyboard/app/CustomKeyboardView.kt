@@ -1449,12 +1449,37 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
     private var flashStepRunnable: Runnable? = null
     private val flashAlphaSteps = intArrayOf(255, 210, 165, 120, 80, 45, 0)
 
+    // سرعتِ تایپ خودکار (میلی‌ثانیه)؛ ۰ یعنی تایپ دستی. وقتی تایپ سریعه، فلشِ چندمرحله‌ای حذف می‌شه تا کیبورد لگ نکنه
+    var autoTypeDelayHint: Long = 0L
+
+    fun clearFlash() {
+        flashStepRunnable?.let { handler.removeCallbacks(it) }
+        highlightedLabel = null
+        invalidate()
+    }
+
     private fun flashKey(label: String) {
         flashStepRunnable?.let { handler.removeCallbacks(it) }
         highlightPaint.color = PrefsHelper.getFlashColor(context) // همیشه آخرین رنگِ ذخیره‌شده رو تازه بخون
         highlightedLabel = label
         highlightAlpha = flashAlphaSteps[0]
         invalidate()
+
+        val hint = autoTypeDelayHint
+        if (hint in 1L..89L) {
+            // حالتِ سبک: فقط یه بار رسم می‌شه (و برای سرعتِ متوسط یه بار هم پاک‌شدن) به‌جای ۷ مرحله
+            if (hint >= 40L) {
+                val clear = Runnable {
+                    if (highlightedLabel == label) {
+                        highlightedLabel = null
+                        invalidate()
+                    }
+                }
+                flashStepRunnable = clear
+                handler.postDelayed(clear, 35L)
+            }
+            return
+        }
 
         var stepIndex = 1
         val runnable = object : Runnable {
