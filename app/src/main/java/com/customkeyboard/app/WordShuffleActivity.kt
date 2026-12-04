@@ -180,6 +180,18 @@ class WordShuffleActivity : AppCompatActivity() {
             Toast.makeText(this, "از پارت بعدی، هر پارت $count خط می‌شه", Toast.LENGTH_SHORT).show()
         }
 
+        holder.chkFullTypoLong.setOnCheckedChangeListener(null)
+        holder.chkFullTypoLong.isChecked = isFullTypoOnLongEnabled()
+        holder.chkFullTypoLong.setOnCheckedChangeListener { _, checked ->
+            getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean("full_typo_long", checked).apply()
+            Toast.makeText(
+                this,
+                if (checked) "روی عبارت‌های چندکلمه‌ای صددرصد اعمال می‌شه" else "اعمال صددرصدی خاموش شد",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         holder.chkSmartParagraph.setOnCheckedChangeListener(null)
         holder.chkSmartParagraph.isChecked = isSmartParagraphEnabled()
         holder.chkSmartParagraph.setOnCheckedChangeListener { _, checked ->
@@ -468,12 +480,13 @@ class WordShuffleActivity : AppCompatActivity() {
         val removePercent = PrefsHelper.getLetterRemovePercent(this)
         val lastWord = PrefsHelper.getLastWord(this)
         val smart = isSmartParagraphEnabled()
+        val fullTypoLong = isFullTypoOnLongEnabled()
 
         worker.execute {
             var markedText: String? = null
             var partNumber = 0
             try {
-                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord, smart)
+                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord, smart, fullTypoLong)
                 PrefsHelper.setLastWord(this, lastChosen)
                 partNumber = WordShuffleStore.addParagraph(this, text)
                 markedText = text
@@ -510,7 +523,8 @@ class WordShuffleActivity : AppCompatActivity() {
         duplicatePercent: Int,
         removePercent: Int,
         lastWord: String?,
-        smart: Boolean
+        smart: Boolean,
+        fullTypoLong: Boolean
     ): Pair<String, String?> {
         val rnd = Random(System.nanoTime())
         val used = WordShuffleStore.usedPairs(this)
@@ -527,7 +541,10 @@ class WordShuffleActivity : AppCompatActivity() {
         val display = Array(distinct.size) { i ->
             val word = distinct[i]
             val roll = rnd.nextInt(100)
-            when {
+            // عبارت‌های چندکلمه‌ای (وقتی گزینه‌ش روشنه): هم تکرار حرف هم حذف حرف، صددرصد
+            if (fullTypoLong && word.trim().contains(Regex("\\s+"))) {
+                applyBothTypos(word, rnd)
+            } else when {
                 roll < duplicatePercent -> duplicateRandomLetter(word, rnd)
                 roll < duplicatePercent + removePercent -> removeRandomLetter(word, rnd)
                 else -> word
@@ -636,6 +653,27 @@ class WordShuffleActivity : AppCompatActivity() {
 
         WordShuffleStore.persistNewPairs(this, newKeys, newCount)
         return sb.toString() to lastChosen
+    }
+
+    private fun isFullTypoOnLongEnabled(): Boolean =
+        getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE).getBoolean("full_typo_long", false)
+
+    // روی یه عبارتِ چندکلمه‌ای: یه حرف تکرار می‌شه و یه حرفِ دیگه حذف می‌شه (هر دو، صددرصد).
+    // فقط حرف‌ها انتخاب می‌شن، نه فاصله یا نیم‌فاصله
+    private fun applyBothTypos(phrase: String, rnd: Random): String {
+        val letterIdx = phrase.indices.filter { phrase[it].isLetter() }
+        if (letterIdx.size < 2) return phrase
+        val dupAt = letterIdx[rnd.nextInt(letterIdx.size)]
+        val others = letterIdx.filter { it != dupAt }
+        if (others.isEmpty()) return phrase
+        val removeAt = others[rnd.nextInt(others.size)]
+        val sb = StringBuilder(phrase.length + 1)
+        for (i in phrase.indices) {
+            if (i == removeAt) continue
+            sb.append(phrase[i])
+            if (i == dupAt) sb.append(phrase[i])
+        }
+        return sb.toString()
     }
 
     private fun isSmartParagraphEnabled(): Boolean =
