@@ -180,6 +180,18 @@ class WordShuffleActivity : AppCompatActivity() {
             Toast.makeText(this, "از پارت بعدی، هر پارت $count خط می‌شه", Toast.LENGTH_SHORT).show()
         }
 
+        holder.edtFullTypoMinWords.setText(getFullTypoMinWords().toString())
+        holder.btnSaveFullTypoMinWords.setOnClickListener {
+            val n = holder.edtFullTypoMinWords.text.toString().toIntOrNull()
+            if (n == null || n < 2 || n > 1000) {
+                Toast.makeText(this, "یه عدد از ۲ به بالا بنویس", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE)
+                .edit().putInt("full_typo_min_words", n).apply()
+            Toast.makeText(this, "از $n کلمه به بالا صددرصد اعمال می‌شه", Toast.LENGTH_SHORT).show()
+        }
+
         holder.chkFullTypoLong.setOnCheckedChangeListener(null)
         holder.chkFullTypoLong.isChecked = isFullTypoOnLongEnabled()
         holder.chkFullTypoLong.setOnCheckedChangeListener { _, checked ->
@@ -481,12 +493,13 @@ class WordShuffleActivity : AppCompatActivity() {
         val lastWord = PrefsHelper.getLastWord(this)
         val smart = isSmartParagraphEnabled()
         val fullTypoLong = isFullTypoOnLongEnabled()
+        val fullTypoMinWords = getFullTypoMinWords()
 
         worker.execute {
             var markedText: String? = null
             var partNumber = 0
             try {
-                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord, smart, fullTypoLong)
+                val (text, lastChosen) = buildPartText(wordsSnapshot, wordsPerPart, duplicatePercent, removePercent, lastWord, smart, fullTypoLong, fullTypoMinWords)
                 PrefsHelper.setLastWord(this, lastChosen)
                 partNumber = WordShuffleStore.addParagraph(this, text)
                 markedText = text
@@ -524,7 +537,8 @@ class WordShuffleActivity : AppCompatActivity() {
         removePercent: Int,
         lastWord: String?,
         smart: Boolean,
-        fullTypoLong: Boolean
+        fullTypoLong: Boolean,
+        fullTypoMinWords: Int
     ): Pair<String, String?> {
         val rnd = Random(System.nanoTime())
         val used = WordShuffleStore.usedPairs(this)
@@ -538,7 +552,7 @@ class WordShuffleActivity : AppCompatActivity() {
 
         // برای این پارت، هر کلمه فقط یه‌بار تصمیم می‌گیره که «تمیز» بمونه، یه حرفش تکرار بشه،
         // یا یه حرفش حذف بشه — این دو قابلیت کاملاً مستقل از همن: یه کلمه حداکثر یکیشون رو می‌گیره
-        val isLong = BooleanArray(distinct.size) { fullTypoLong && distinct[it].trim().contains(Regex("\\s+")) }
+        val isLong = BooleanArray(distinct.size) { fullTypoLong && Regex("\\S+").findAll(distinct[it]).count() >= fullTypoMinWords }
         val display = Array(distinct.size) { i ->
             val word = distinct[i]
             val roll = rnd.nextInt(100)
@@ -658,6 +672,10 @@ class WordShuffleActivity : AppCompatActivity() {
         WordShuffleStore.persistNewPairs(this, newKeys, newCount)
         return sb.toString() to lastChosen
     }
+
+    // حداقل تعداد کلمه‌ی یه عبارت تا تغییرِ صددرصدی روش اعمال بشه (پیش‌فرض ۲، حداقل ۲)
+    private fun getFullTypoMinWords(): Int =
+        getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE).getInt("full_typo_min_words", 2).coerceAtLeast(2)
 
     private fun isFullTypoOnLongEnabled(): Boolean =
         getSharedPreferences("word_shuffle_ui", Context.MODE_PRIVATE).getBoolean("full_typo_long", false)
