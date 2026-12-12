@@ -192,74 +192,121 @@ class OverlapProjectActivity : AppCompatActivity() {
     private fun tokenize(text: String): List<String> =
         Regex("[^\\s\u200c]+").findAll(text).map { it.value }.toList()
 
+    // ---------- موتورِ سریعِ پیدا کردنِ عبارت‌های مشترک ----------
+    // به‌جای مقایسه‌ی «هر کلمه با هر کلمه» (که با متن‌های بلند خیلی کند بود)، کلمه‌ها به عدد تبدیل می‌شن،
+    // از هر پنجره‌ی N کلمه‌ای یه هش ساخته می‌شه و فقط پنجره‌های هم‌هش با هم مقایسه می‌شن.
+
+    private class Prepared(val tokens: List<List<String>>, val ids: List<IntArray>)
+
+    private fun prepare(texts: List<String>): Prepared {
+        val tokens = texts.map { tokenize(it) }
+        val intern = HashMap<String, Int>()
+        val ids = tokens.map { list ->
+            IntArray(list.size) { idx -> intern.getOrPut(list[idx]) { intern.size } }
+        }
+        return Prepared(tokens, ids)
+    }
+
+    // هشِ همه‌ی پنجره‌های k‌کلمه‌ای (با هش غلتان)
+    private fun windowHashes(a: IntArray, k: Int): LongArray {
+        val cnt = a.size - k + 1
+        if (cnt <= 0 || k <= 0) return LongArray(0)
+        val base = 1000003L
+        var pow = 1L
+        for (t in 1 until k) pow *= base
+        val out = LongArray(cnt)
+        var h = 0L
+        for (i in 0 until k) h = h * base + (a[i] + 1)
+        out[0] = h
+        for (i in 1 until cnt) {
+            h = (h - (a[i - 1] + 1) * pow) * base + (a[i + k - 1] + 1)
+            out[i] = h
+        }
+        return out
+    }
+
+    // نمایه‌ی پنجره‌ها: هر هش → زنجیره‌ی جاهایی که اون هش رو دارن (به ترتیب صعودی)
+    private class WindowIndex(hashes: LongArray) {
+        val head = HashMap<Long, Int>(hashes.size * 2 + 1)
+        val next = IntArray(hashes.size) { -1 }
+
+        init {
+            for (p in hashes.indices.reversed()) {
+                val prev = head.put(hashes[p], p)
+                next[p] = prev ?: -1
+            }
+        }
+    }
+
     private fun computeOverlaps(texts: List<String>, minLen: Int): List<String> {
-        val wordArrays = texts.map { tokenize(it) }
+        val prep = prepare(texts)
+        val hashes = prep.ids.map { windowHashes(it, minLen) }
+        val indexes = hashes.map { WindowIndex(it) }
         val phrases = LinkedHashSet<String>()
 
         for (i in texts.indices) {
-            val a = wordArrays[i]
-            if (a.isNotEmpty()) {
-                // تکرار داخل خودِ همین پارت (حتی وقتی فقط یه پارت داریم)
-                collectMaximalRunPhrases(a, a, minLen, phrases, excludeDiagonal = true)
-            }
+            if (prep.ids[i].size < minLen) continue
+            // تکرار داخل خودِ همین پارت (حتی وقتی فقط یه پارت داریم)
+            collectRuns(prep.ids[i], hashes[i], prep.tokens[i], prep.ids[i], indexes[i], minLen, true, phrases)
             for (j in i + 1 until texts.size) {
-                val b = wordArrays[j]
-                if (a.isEmpty() || b.isEmpty()) continue
-                collectMaximalRunPhrases(a, b, minLen, phrases)
+                if (prep.ids[j].size < minLen) continue
+                collectRuns(prep.ids[i], hashes[i], prep.tokens[i], prep.ids[j], indexes[j], minLen, false, phrases)
             }
         }
         return phrases.toList()
     }
 
-    // حالت «دقیقاً N کلمه»: فقط عبارت‌هایی که درست N کلمه‌ان و تو دو پارت (یا دو جای یه پارت) تکرار شدن
-    private fun computeExactOverlaps(texts: List<String>, n: Int): List<String> {
-        val wordArrays = texts.map { tokenize(it) }
-        val grams = wordArrays.map { words ->
-            val counts = LinkedHashMap<String, Int>()
-            for (s in 0..words.size - n) {
-                val g = words.subList(s, s + n).joinToString(" ")
-                counts[g] = (counts[g] ?: 0) + 1
-            }
-            counts
-        }
-        val phrases = LinkedHashSet<String>()
-        for (i in grams.indices) {
-            for ((g, c) in grams[i]) if (c >= 2) phrases.add(g)
-            for (j in i + 1 until grams.size) {
-                for (g in grams[i].keys) if (g in grams[j]) phrases.add(g)
-            }
-        }
-        return phrases.toList()
-    }
-
-    private fun collectMaximalRunPhrases(
-        a: List<String>,
-        b: List<String>,
-        minLen: Int,
-        out: MutableSet<String>,
-        excludeDiagonal: Boolean = false
+    // همه‌ی «ران»های مشترکِ بیشینه (حداقل k کلمه) بین a و b رو پیدا می‌کنه
+    private fun collectRuns(
+        a: IntArray,
+        ha: LongArray,
+        tokensA: List<String>,
+        b: IntArray,
+        indexB: WindowIndex,
+        k: Int,
+        excludeDiagonal: Boolean,
+        out: MutableSet<String>
     ) {
-        val n = a.size
-        val m = b.size
-        var prevRow = IntArray(m + 1)
-
-        for (i in 1..n) {
-            val currRow = IntArray(m + 1)
-            for (j in 1..m) {
-                // وقتی خودِ یه پارت رو با خودش مقایسه می‌کنیم، تطبیق یه کلمه با خودش تو همون
-                // موقعیت (i==j) بی‌معنیه و باید نادیده گرفته بشه، وگرنه کل متن با خودش «مشترک» می‌شه
-                val samePosition = excludeDiagonal && i == j
-                val len = if (!samePosition && a[i - 1] == b[j - 1]) prevRow[j - 1] + 1 else 0
-                currRow[j] = len
-                if (len > 0) {
-                    val extends = i < n && j < m && a[i] == b[j] && !(excludeDiagonal && i + 1 == j + 1)
-                    if (!extends && len >= minLen) {
-                        out.add(a.subList(i - len, i).joinToString(" "))
+        for (i in ha.indices) {
+            var j = indexB.head[ha[i]] ?: continue
+            while (j != -1) {
+                // وقتی یه پارت رو با خودش مقایسه می‌کنیم، تطبیق با همون موقعیت بی‌معنیه
+                if (!(excludeDiagonal && i == j)) {
+                    var ok = true
+                    for (t in 0 until k) {
+                        if (a[i + t] != b[j + t]) { ok = false; break }
+                    }
+                    // فقط از اول هر ران شروع می‌کنیم تا هر عبارت یه بار ساخته بشه
+                    if (ok && (i == 0 || j == 0 || a[i - 1] != b[j - 1])) {
+                        var len = k
+                        while (i + len < a.size && j + len < b.size && a[i + len] == b[j + len]) len++
+                        out.add(tokensA.subList(i, i + len).joinToString(" "))
                     }
                 }
+                j = indexB.next[j]
             }
-            prevRow = currRow
         }
+    }
+
+    // حالت «دقیقاً N کلمه»: فقط عبارت‌هایی که درست N کلمه‌ان و حداقل دو بار (تو دو پارت یا دو جای یه پارت) اومدن
+    private fun computeExactOverlaps(texts: List<String>, n: Int): List<String> {
+        val prep = prepare(texts)
+        val hashes = prep.ids.map { windowHashes(it, n) }
+        val counts = HashMap<Long, Int>()
+        for (hs in hashes) for (h in hs) counts[h] = (counts[h] ?: 0) + 1
+
+        val emitted = HashSet<Long>()
+        val out = ArrayList<String>()
+        for (p in hashes.indices) {
+            val hs = hashes[p]
+            for (pos in hs.indices) {
+                val h = hs[pos]
+                if ((counts[h] ?: 0) >= 2 && emitted.add(h)) {
+                    out.add(prep.tokens[p].subList(pos, pos + n).joinToString(" "))
+                }
+            }
+        }
+        return out
     }
 
     private fun underlinedRed(text: String): SpannableStringBuilder {
@@ -284,21 +331,31 @@ class OverlapProjectActivity : AppCompatActivity() {
             return
         }
 
-        for ((idx, phrase) in phrases.withIndex()) {
-            val numberLabel = TextView(this).apply {
-                text = "${idx + 1}."
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                textSize = 13f
-                setTextColor(Color.parseColor("#888888"))
+        // به‌جای دو ویو برای هر عبارت (با هزاران نتیجه خیلی کند بود)، هر ۱۵۰ عبارت تو یه متنِ انتخاب‌پذیر میان
+        val chunkSize = 150
+        var start = 0
+        while (start < phrases.size) {
+            val end = minOf(start + chunkSize, phrases.size)
+            val builder = SpannableStringBuilder()
+            for (idx in start until end) {
+                val label = "${idx + 1}. "
+                val labelStart = builder.length
+                builder.append(label)
+                builder.setSpan(ForegroundColorSpan(Color.parseColor("#888888")), labelStart, builder.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val phraseStart = builder.length
+                builder.append(phrases[idx])
+                builder.setSpan(ForegroundColorSpan(Color.RED), phraseStart, builder.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                builder.setSpan(UnderlineSpan(), phraseStart, builder.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (idx != end - 1) builder.append("\n\n")
             }
-            val body = TextView(this).apply {
-                text = underlinedRed(phrase)
+            val chunkView = TextView(this).apply {
+                text = builder
                 setTextIsSelectable(true)
                 textSize = 15f
-                setPadding(0, (2 * density).toInt(), 0, (10 * density).toInt())
+                setPadding(0, 0, 0, (10 * density).toInt())
             }
-            resultsContainer.addView(numberLabel)
-            resultsContainer.addView(body)
+            resultsContainer.addView(chunkView)
+            start = end
         }
 
         // دکمه‌ی کپیِ همه، همیشه ته‌ته‌ِ لیستِ نتایج
