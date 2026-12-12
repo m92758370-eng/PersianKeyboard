@@ -59,7 +59,6 @@ class WordShuffleAdapter(
         val edtWordListName: EditText = view.findViewById(R.id.edtWordListName)
         val btnSaveWordList: Button = view.findViewById(R.id.btnSaveWordList)
         val savedListsContainer: LinearLayout = view.findViewById(R.id.savedListsContainer)
-        val btnCombineSelected: Button = view.findViewById(R.id.btnCombineSelected)
         val edtDuplicatePercent: EditText = view.findViewById(R.id.edtDuplicatePercent)
         val edtRemovePercent: EditText = view.findViewById(R.id.edtRemovePercent)
         val btnSaveTypoPercents: Button = view.findViewById(R.id.btnSaveTypoPercents)
