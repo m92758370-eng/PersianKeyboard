@@ -26,7 +26,21 @@ import kotlin.random.Random
 
 class WordShuffleActivity : AppCompatActivity() {
 
+    // کلمه‌های فعلی = کلمه‌هایی که دستی/از فایل اضافه شدن + کلمه‌های همه‌ی لیست‌هایی که تیکشون روشنه.
+    // با تیک زدن یه لیست کلماتش اضافه می‌شه و با برداشتنِ تیک، همون کلمه‌ها برداشته می‌شن.
     private val currentWords = mutableListOf<String>()
+    private val manualWords = mutableListOf<String>()
+    private val checkedLists = LinkedHashSet<String>()
+    private var wordCountView: TextView? = null
+
+    private fun rebuildCurrentWords() {
+        currentWords.clear()
+        currentWords.addAll(manualWords)
+        for (name in PrefsHelper.getWordListNames(this)) {
+            if (name in checkedLists) currentWords.addAll(PrefsHelper.getWordList(this, name))
+        }
+        wordCountView?.text = "تعداد کلمات فعلی: ${currentWords.size}"
+    }
 
     // کارهای سنگین (خوندن/ساختن پارت) تو این ترد انجام می‌شن تا صفحه هیچ‌وقت قفل نکنه
     private val worker = Executors.newSingleThreadExecutor()
@@ -94,15 +108,16 @@ class WordShuffleActivity : AppCompatActivity() {
 
     // این تابع از داخل WordShuffleAdapter صدا زده می‌شه تا ردیف هدر (همه‌ی دکمه‌ها) پر بشه
     fun bindHeader(holder: WordShuffleAdapter.HeaderViewHolder) {
+        wordCountView = holder.txtWordCount
         holder.txtWordCount.text = "تعداد کلمات فعلی: ${currentWords.size}"
         holder.txtParagraphCount.text = "پارت تولید شده: ${WordShuffleStore.cachedParagraphCount}"
 
         holder.btnAddWord.setOnClickListener {
             val word = holder.edtManualWord.text.toString().trim()
             if (word.isNotEmpty()) {
-                currentWords.add(word)
+                manualWords.add(word)
                 holder.edtManualWord.setText("")
-                holder.txtWordCount.text = "تعداد کلمات فعلی: ${currentWords.size}"
+                rebuildCurrentWords()
             }
         }
 
@@ -115,8 +130,10 @@ class WordShuffleActivity : AppCompatActivity() {
         }
 
         holder.btnClearWords.setOnClickListener {
-            currentWords.clear()
-            holder.txtWordCount.text = "تعداد کلمات فعلی: ${currentWords.size}"
+            manualWords.clear()
+            checkedLists.clear() // تیکِ همه‌ی لیست‌ها هم برداشته می‌شه
+            rebuildCurrentWords()
+            refreshSavedListsUI(holder.savedListsContainer)
             Toast.makeText(this, "لیست فعلی پاک شد", Toast.LENGTH_SHORT).show()
         }
 
@@ -134,23 +151,6 @@ class WordShuffleActivity : AppCompatActivity() {
             holder.edtWordListName.setText("")
             Toast.makeText(this, "ذخیره شد", Toast.LENGTH_SHORT).show()
             refreshSavedListsUI(holder.savedListsContainer)
-        }
-
-        holder.btnCombineSelected.setOnClickListener {
-            var added = 0
-            val container = holder.savedListsContainer
-            for (i in 0 until container.childCount) {
-                val row = container.getChildAt(i)
-                val checkBox = row.findViewById<CheckBox>(R.id.checkboxWordList)
-                val name = row.tag as? String ?: continue
-                if (checkBox.isChecked) {
-                    val words = PrefsHelper.getWordList(this, name)
-                    currentWords.addAll(words)
-                    added += words.size
-                }
-            }
-            holder.txtWordCount.text = "تعداد کلمات فعلی: ${currentWords.size}"
-            Toast.makeText(this, "$added کلمه اضافه شد", Toast.LENGTH_SHORT).show()
         }
 
         holder.edtDuplicatePercent.setText(PrefsHelper.getLetterDuplicatePercent(this).toString())
@@ -291,8 +291,8 @@ class WordShuffleActivity : AppCompatActivity() {
             contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
                 val text = reader.readText()
                 val words = text.split(Regex("[\\s,]+")).filter { it.isNotBlank() }
-                currentWords.addAll(words)
-                adapter.notifyItemChanged(0)
+                manualWords.addAll(words)
+                rebuildCurrentWords()
                 Toast.makeText(this, "${words.size} کلمه بارگذاری شد", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
@@ -311,6 +311,7 @@ class WordShuffleActivity : AppCompatActivity() {
                 val word = edt.text.toString().trim()
                 if (word.isNotEmpty()) {
                     PrefsHelper.addWordToList(this, name, word)
+                    if (name in checkedLists) rebuildCurrentWords()
                     refreshSavedListsUI(container)
                     Toast.makeText(this, "اضافه شد", Toast.LENGTH_SHORT).show()
                 }
@@ -383,6 +384,7 @@ class WordShuffleActivity : AppCompatActivity() {
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                 PrefsHelper.saveWordList(this, name, newWords)
+                if (name in checkedLists) rebuildCurrentWords()
                 refreshSavedListsUI(container)
                 Toast.makeText(this, "ذخیره شد", Toast.LENGTH_SHORT).show()
             }
@@ -400,6 +402,12 @@ class WordShuffleActivity : AppCompatActivity() {
             }
             val checkBox = CheckBox(this).apply {
                 id = R.id.checkboxWordList
+                isChecked = name in checkedLists
+                // تیک زدن = اضافه شدنِ کلمه‌های این لیست؛ برداشتنِ تیک = برداشته شدنشون
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) checkedLists.add(name) else checkedLists.remove(name)
+                    rebuildCurrentWords()
+                }
             }
             val label = TextView(this).apply {
                 text = "$name (${PrefsHelper.getWordList(this@WordShuffleActivity, name).size} کلمه)"
@@ -425,6 +433,7 @@ class WordShuffleActivity : AppCompatActivity() {
                 textSize = 12f
                 setOnClickListener {
                     PrefsHelper.deleteWordList(this@WordShuffleActivity, name)
+                    if (checkedLists.remove(name)) rebuildCurrentWords()
                     refreshSavedListsUI(container)
                 }
             }
