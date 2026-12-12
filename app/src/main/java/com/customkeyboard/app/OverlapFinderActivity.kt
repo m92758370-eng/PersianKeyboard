@@ -1,11 +1,14 @@
 package com.customkeyboard.app
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,14 +33,53 @@ class OverlapFinderActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnNewProject).setOnClickListener {
             val projects = loadProjects()
-            val newProject = OverlapProject(
-                id = System.currentTimeMillis(),
-                name = "پروژه ${projects.size + 1}",
-                parts = mutableListOf()
-            )
-            projects.add(0, newProject) // جدیدترین پروژه همیشه بالا
-            saveProjects(projects)
-            openProject(newProject.id)
+            val defaultName = "پروژه ${projects.size + 1}"
+            // اسمِ پروژه رو خودت می‌نویسی؛ اگه خالی بذاری، اسمِ پیش‌فرض گذاشته می‌شه
+            askProjectName("اسمِ پروژه‌ی جدید", "", defaultName) { name ->
+                val current = loadProjects()
+                val newProject = OverlapProject(
+                    id = System.currentTimeMillis(),
+                    name = name,
+                    parts = mutableListOf()
+                )
+                current.add(0, newProject) // جدیدترین پروژه همیشه بالا
+                saveProjects(current)
+                openProject(newProject.id)
+            }
+        }
+    }
+
+    // پنجره‌ی گرفتنِ اسم؛ initial = اسمِ فعلی (برای تغییر نام)، fallback = وقتی خالی بمونه
+    private fun askProjectName(title: String, initial: String, fallback: String, onName: (String) -> Unit) {
+        val edt = EditText(this).apply {
+            setText(initial)
+            setSelection(initial.length)
+            hint = fallback
+            setSingleLine(true)
+        }
+        val density = resources.displayMetrics.density
+        val box = LinearLayout(this).apply {
+            setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
+            addView(edt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("تأیید") { _, _ ->
+                val name = edt.text.toString().trim().ifEmpty { fallback }
+                onName(name)
+            }
+            .setNegativeButton("انصراف", null)
+            .show()
+    }
+
+    private fun renameProject(project: OverlapProject) {
+        askProjectName("تغییر نامِ پروژه", project.name, project.name) { name ->
+            val current = loadProjects()
+            current.firstOrNull { it.id == project.id }?.name = name
+            saveProjects(current)
+            refreshProjectsUI()
+            Toast.makeText(this, "اسم عوض شد", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -111,6 +153,7 @@ class OverlapFinderActivity : AppCompatActivity() {
                 setBackgroundColor(android.graphics.Color.parseColor("#1F1F1F"))
                 isClickable = true
                 setOnClickListener { openProject(project.id) }
+                setOnLongClickListener { renameProject(project); true }
             }
 
             val label = TextView(this).apply {
@@ -118,6 +161,12 @@ class OverlapFinderActivity : AppCompatActivity() {
                 val preview = project.parts.lastOrNull()?.take(40) ?: "بدون پارت هنوز"
                 text = "${project.name}\n${project.parts.size} پارت — $preview"
                 textSize = 14f
+            }
+
+            val renameBtn = Button(this).apply {
+                text = "اسم"
+                textSize = 12f
+                setOnClickListener { renameProject(project) }
             }
 
             val deleteBtn = Button(this).apply {
@@ -132,6 +181,7 @@ class OverlapFinderActivity : AppCompatActivity() {
             }
 
             row.addView(label)
+            row.addView(renameBtn)
             row.addView(deleteBtn)
             projectsContainer.addView(row)
         }
