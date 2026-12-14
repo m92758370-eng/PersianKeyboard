@@ -20,6 +20,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -71,6 +73,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnShowDeviceId).setOnClickListener {
             showDeviceIdDialog()
         }
+
+        setupFeedbackSection()
 
         findViewById<Button>(R.id.btnWordShuffle).setOnClickListener {
             startActivity(Intent(this, WordShuffleActivity::class.java))
@@ -163,6 +167,102 @@ class SettingsActivity : AppCompatActivity() {
             PrefsHelper.setAutoTypeDelayMs(this, delay)
             Toast.makeText(this, "ذخیره شد", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ---------- گردیِ کلیدها، لرزش و صدا ----------
+    private fun setupFeedbackSection() {
+        val seekCorner = findViewById<SeekBar>(R.id.seekKeyCorner)
+        val txtCorner = findViewById<TextView>(R.id.txtCornerValue)
+        val preview = findViewById<TextView>(R.id.txtCornerPreview)
+        val seekVibMs = findViewById<SeekBar>(R.id.seekVibMs)
+        val txtVibMs = findViewById<TextView>(R.id.txtVibMsValue)
+        val seekVibStrength = findViewById<SeekBar>(R.id.seekVibStrength)
+        val txtVibStrength = findViewById<TextView>(R.id.txtVibStrengthValue)
+        val seekVolume = findViewById<SeekBar>(R.id.seekSoundVolume)
+        val txtVolume = findViewById<TextView>(R.id.txtSoundVolumeValue)
+        val radio = findViewById<RadioGroup>(R.id.radioSoundStyle)
+        val density = resources.displayMetrics.density
+
+        fun updateCornerPreview(dp: Int) {
+            txtCorner.text = "گردیِ گوشه‌ی کلیدها: $dp"
+            preview.background = GradientDrawable().apply {
+                setColor(Color.parseColor("#3A3A5A"))
+                cornerRadius = (dp * density).coerceAtMost(22f * density)
+            }
+        }
+
+        fun testFeedback() {
+            KeyFeedback.refresh(this)
+            KeyFeedback.onKeyDown()
+        }
+
+        // گردی
+        seekCorner.progress = PrefsHelper.getKeyCornerDp(this)
+        updateCornerPreview(seekCorner.progress)
+        seekCorner.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                updateCornerPreview(progress)
+                if (fromUser) PrefsHelper.setKeyCornerDp(this@SettingsActivity, progress)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        // مدتِ لرزش
+        fun vibMsText(ms: Int) = if (ms == 0) "مدتِ لرزش: خاموش" else "مدتِ لرزش: $ms میلی‌ثانیه"
+        seekVibMs.progress = PrefsHelper.getVibrationMs(this)
+        txtVibMs.text = vibMsText(seekVibMs.progress)
+        seekVibMs.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                txtVibMs.text = vibMsText(progress)
+                if (fromUser) PrefsHelper.setVibrationMs(this@SettingsActivity, progress)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { testFeedback() }
+        })
+
+        // شدتِ لرزش (۱ تا ۱۰۰؛ نوار از ۰ تا ۹۹ می‌ره)
+        seekVibStrength.progress = PrefsHelper.getVibrationStrength(this) - 1
+        txtVibStrength.text = "شدتِ لرزش: ${seekVibStrength.progress + 1}٪"
+        seekVibStrength.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                txtVibStrength.text = "شدتِ لرزش: ${progress + 1}٪"
+                if (fromUser) PrefsHelper.setVibrationStrength(this@SettingsActivity, progress + 1)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { testFeedback() }
+        })
+
+        // بلندیِ صدا
+        fun volumeText(v: Int) = if (v == 0) "صدای ضربه: خاموش" else "صدای ضربه: $v٪"
+        seekVolume.progress = PrefsHelper.getSoundVolume(this)
+        txtVolume.text = volumeText(seekVolume.progress)
+        seekVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                txtVolume.text = volumeText(progress)
+                if (fromUser) PrefsHelper.setSoundVolume(this@SettingsActivity, progress)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { testFeedback() }
+        })
+
+        // نوعِ صدا
+        when (PrefsHelper.getSoundStyle(this)) {
+            1 -> findViewById<RadioButton>(R.id.radioSoundSharp).isChecked = true
+            2 -> findViewById<RadioButton>(R.id.radioSoundThump).isChecked = true
+            else -> findViewById<RadioButton>(R.id.radioSoundSoft).isChecked = true
+        }
+        radio.setOnCheckedChangeListener { _, checkedId ->
+            val style = when (checkedId) {
+                R.id.radioSoundSharp -> 1
+                R.id.radioSoundThump -> 2
+                else -> 0
+            }
+            PrefsHelper.setSoundStyle(this, style)
+            testFeedback()
+        }
+
+        findViewById<Button>(R.id.btnTestFeedback).setOnClickListener { testFeedback() }
     }
 
     private fun buildFlashColorPalette() {
