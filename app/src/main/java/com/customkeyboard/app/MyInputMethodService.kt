@@ -384,6 +384,8 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         keyboardView.refreshBackground()
+        keyboardView.refreshAppearance()
+        KeyFeedback.refresh(this)
         setupSideHandleTouch(leftHandle, isLeftSide = true)
         setupSideHandleTouch(rightHandle, isLeftSide = false)
         setupTopHandleTouch(topHandle)
