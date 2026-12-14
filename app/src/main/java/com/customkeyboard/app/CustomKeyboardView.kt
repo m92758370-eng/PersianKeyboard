@@ -113,6 +113,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
     private var backgroundH = -1
     private var fallbackBgColor = Color.parseColor("#121212")
     private var keyPadDp = 3f
+    private var gboardStyle = false
     private var keyCornerDp = PrefsHelper.getKeyCornerDp(context).toFloat()
 
     private val handler = Handler(Looper.getMainLooper())
@@ -254,7 +255,12 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val heightScale = PrefsHelper.getKeyboardHeightScale(context)
-        val heightPx = ((230 + TOOLBAR_HEIGHT_DP) * context.resources.displayMetrics.density * heightScale).toInt()
+        val customHeightDp = PrefsHelper.getMetricKeyboardHeightDp(context)
+        val heightPx = if (customHeightDp != null) {
+            (customHeightDp * context.resources.displayMetrics.density).toInt()
+        } else {
+            ((230 + TOOLBAR_HEIGHT_DP) * context.resources.displayMetrics.density * heightScale).toInt()
+        }
         val width = MeasureSpec.getSize(widthMeasureSpec)
         setMeasuredDimension(width, heightPx)
     }
@@ -271,6 +277,11 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
         if (backgroundBitmap != null && backgroundW == w && backgroundH == h) return
         backgroundW = w
         backgroundH = h
+
+        if (PrefsHelper.isGboardStyle(context)) {
+            backgroundBitmap = null
+            return
+        }
 
         val customUriString = PrefsHelper.getBackgroundImageUri(context)
         if (customUriString != null) {
@@ -311,6 +322,35 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
     }
 
     private fun applyThemeColors() {
+        gboardStyle = PrefsHelper.isGboardStyle(context)
+        if (gboardStyle) {
+            // رنگ‌های مات و تخت به سبک Gboard (Material You)
+            val dark = PrefsHelper.isDarkMode(context)
+            if (dark) {
+                fallbackBgColor = Color.parseColor("#1F2023")
+                keyPaint.color = Color.parseColor("#3C4043")
+                specialKeyPaint.color = Color.parseColor("#2C2E31")
+                accentPaint.color = Color.parseColor("#4A4D51")
+                textPaint.color = Color.parseColor("#E8EAED")
+                labelPaint.color = Color.parseColor("#9AA0A6")
+            } else {
+                fallbackBgColor = Color.parseColor("#E8EBF0")
+                keyPaint.color = Color.parseColor("#FFFFFF")
+                specialKeyPaint.color = Color.parseColor("#D3D8E0")
+                accentPaint.color = Color.parseColor("#C2C9D4")
+                textPaint.color = Color.parseColor("#1F1F1F")
+                labelPaint.color = Color.parseColor("#5F6368")
+            }
+            enterAccentPaint.color = Color.parseColor("#A8C7FA")
+            overlayPaint.color = Color.TRANSPARENT
+            val iconColor = textPaint.color
+            arrowIconPaint.color = iconColor
+            smileyStrokePaint.color = iconColor
+            smileyDotPaint.color = iconColor
+            highlightPaint.color = PrefsHelper.getFlashColor(context)
+            return
+        }
+        enterAccentPaint.color = Color.parseColor("#3B4A5E")
         if (PrefsHelper.isDarkMode(context)) {
             keyPaint.color = Color.parseColor("#662C2C2E")
             specialKeyPaint.color = Color.parseColor("#66232324")
@@ -439,7 +479,9 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
         val toolbarHeightWeight = PrefsHelper.getToolbarHeightWeight(context)
         val bottomRowHeightWeight = PrefsHelper.getBottomRowHeightWeight(context)
 
-        val toolbarHeight = TOOLBAR_HEIGHT_DP * density * toolbarHeightWeight
+        val customToolbarDp = PrefsHelper.getMetricToolbarHeightDp(context)
+        val toolbarHeight = if (customToolbarDp != null) customToolbarDp * density
+                            else TOOLBAR_HEIGHT_DP * density * toolbarHeightWeight
 
         if (currentSuggestions.isNotEmpty()) {
             // حالتِ پیشنهادها: میکروفون + حداکثر ۳ پیشنهاد + گرید، دقیقاً تو همون ردیفِ نوار بالا
@@ -585,7 +627,8 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), overlayPaint)
         } ?: canvas.drawColor(fallbackBgColor)
 
-        textPaint.textSize = rowHeight * 0.4f
+        val customTextSp = PrefsHelper.getMetricTextSp(context)
+        textPaint.textSize = if (customTextSp != null) customTextSp * resources.displayMetrics.scaledDensity else rowHeight * 0.4f
 
         for (key in keys) {
             if (key.type == KeyType.TOOLBAR_MIC || key.type == KeyType.TOOLBAR_TRANSLATE ||
@@ -609,6 +652,9 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
             }
             val paint = when {
                 key.label == highlightedLabel -> highlightPaint
+                gboardStyle && key.type == KeyType.ENTER -> enterAccentPaint
+                gboardStyle && (key.type == KeyType.SYMBOLS_TOGGLE || key.type == KeyType.AUTOTYPE ||
+                    key.type == KeyType.ZWNJ || key.type == KeyType.BACKSPACE) -> specialKeyPaint
                 key.type == KeyType.ENTER || key.type == KeyType.SYMBOLS_TOGGLE ||
                     key.type == KeyType.AUTOTYPE || key.type == KeyType.ZWNJ -> enterAccentPaint
                 key.type == KeyType.BACKSPACE -> accentPaint
@@ -619,9 +665,9 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
             if (paint === highlightPaint) {
                 highlightPaint.alpha = highlightAlpha
             }
-            val pad = keyPadDp * density
+            val pad = (PrefsHelper.getMetricKeyGapDp(context)?.div(2f) ?: keyPadDp) * density
             val paddedRect = RectF(key.rect.left + pad, key.rect.top + pad, key.rect.right - pad, key.rect.bottom - pad)
-            val corner = if (key.type == KeyType.SYMBOLS_TOGGLE || key.type == KeyType.ENTER) {
+            val corner = if (key.type == KeyType.ENTER || (!gboardStyle && key.type == KeyType.SYMBOLS_TOGGLE)) {
                 paddedRect.height() / 2f // شکل کپسولی/قرصی برای ۱۲۳ و Enter
             } else {
                 (keyCornerDp * density).coerceAtMost(paddedRect.height() / 2f)
@@ -667,7 +713,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
             if (key.subLabel.isNotEmpty()) {
                 val hintPaint = Paint(labelPaint).apply {
                     textAlign = Paint.Align.RIGHT
-                    textSize = rowHeight * 0.16f
+                    textSize = PrefsHelper.getMetricHintSp(context)?.let { it * resources.displayMetrics.scaledDensity } ?: (rowHeight * 0.16f)
                 }
                 canvas.drawText(key.subLabel, key.rect.right - 8f * density, key.rect.top + rowHeight * 0.24f, hintPaint)
             }
@@ -1455,6 +1501,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
 
     // بعد از عوض شدنِ تنظیماتِ ظاهر (مثل گردیِ کلیدها) صدا زده می‌شه
     fun refreshAppearance() {
+        requestLayout()
         keyCornerDp = PrefsHelper.getKeyCornerDp(context).toFloat()
         invalidate()
     }
