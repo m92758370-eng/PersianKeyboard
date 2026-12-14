@@ -49,6 +49,13 @@
         android:paddingHorizontal="12dp"
         android:text="دقیقاً همین تعداد کلمه (نه بیشتر، نه کمتر)" />
 
+    <CheckBox
+        android:id="@+id/chkVerbEnd"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="12dp"
+        android:text="فقط جمله‌های کامل (آخرشون فعل می‌آد و فاعل دارن)" />
+
     <ProgressBar
         android:id="@+id/progressBarOverlap"
         android:layout_width="wrap_content"
