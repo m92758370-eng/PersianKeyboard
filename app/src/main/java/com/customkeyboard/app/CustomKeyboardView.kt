@@ -113,7 +113,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
     private var backgroundH = -1
     private var fallbackBgColor = Color.parseColor("#121212")
     private var keyPadDp = 3f
-    private var keyCornerDp = 6f
+    private var keyCornerDp = PrefsHelper.getKeyCornerDp(context).toFloat()
 
     private val handler = Handler(Looper.getMainLooper())
     private var highlightedLabel: String? = null
@@ -624,7 +624,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
             val corner = if (key.type == KeyType.SYMBOLS_TOGGLE || key.type == KeyType.ENTER) {
                 paddedRect.height() / 2f // شکل کپسولی/قرصی برای ۱۲۳ و Enter
             } else {
-                keyCornerDp * density
+                (keyCornerDp * density).coerceAtMost(paddedRect.height() / 2f)
             }
             canvas.drawRoundRect(paddedRect, corner, corner, paint)
             val cx = key.rect.centerX()
@@ -690,6 +690,7 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val key = keys.firstOrNull { it.rect.contains(x, y) } ?: return true
+                KeyFeedback.onKeyDown() // لرزش و صدای ضربه (اگه تو تنظیمات روشن باشه)
                 when (key.type) {
                     KeyType.SPACE -> {
                         spacePressed = true
@@ -1451,6 +1452,12 @@ class CustomKeyboardView(context: Context, attrs: AttributeSet? = null) :
 
     // سرعتِ تایپ خودکار (میلی‌ثانیه)؛ ۰ یعنی تایپ دستی. وقتی تایپ سریعه، فلشِ چندمرحله‌ای حذف می‌شه تا کیبورد لگ نکنه
     var autoTypeDelayHint: Long = 0L
+
+    // بعد از عوض شدنِ تنظیماتِ ظاهر (مثل گردیِ کلیدها) صدا زده می‌شه
+    fun refreshAppearance() {
+        keyCornerDp = PrefsHelper.getKeyCornerDp(context).toFloat()
+        invalidate()
+    }
 
     fun clearFlash() {
         flashStepRunnable?.let { handler.removeCallbacks(it) }
