@@ -176,6 +176,12 @@
             android:textSize="18sp"
             android:paddingBottom="8dp" />
 
+        <CheckBox
+            android:id="@+id/chkGboardStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="ظاهر شبیه Gboard (رنگ‌های مات و ساده)" />
+
         <TextView
             android:id="@+id/txtCornerValue"
             android:layout_width="match_parent"
@@ -273,6 +279,32 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="امتحانِ لرزش و صدا" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#CCCCCC"
+            android:layout_marginVertical="20dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="اندازه‌ی دقیق کیبورد"
+            android:textStyle="bold"
+            android:textSize="18sp"
+            android:paddingBottom="4dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="ارتفاع کل کیبورد (dp)" />
+        <EditText android:id="@+id/edtMetricHeight" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:hint="خالی = پیش‌فرض" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="ارتفاع نوار بالا (dp)" />
+        <EditText android:id="@+id/edtMetricToolbar" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:hint="خالی = پیش‌فرض" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="فاصله‌ی بین کلیدها (dp)" />
+        <EditText android:id="@+id/edtMetricGap" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:hint="خالی = پیش‌فرض" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="اندازه‌ی حرف روی کلید (sp)" />
+        <EditText android:id="@+id/edtMetricText" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:hint="خالی = پیش‌فرض" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="اندازه‌ی عدد کوچیک بالای کلید (sp)" />
+        <EditText android:id="@+id/edtMetricHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:hint="خالی = پیش‌فرض" />
+        <Button android:id="@+id/btnSaveMetrics" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="ذخیره‌ی اندازه‌ها" />
+        <Button android:id="@+id/btnResetMetrics" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="بازگشت به پیش‌فرض" />
 
         <View
             android:layout_width="match_parent"
