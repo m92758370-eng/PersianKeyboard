@@ -17,6 +17,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
@@ -75,6 +76,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         setupFeedbackSection()
+        setupMetricsSection()
 
         findViewById<Button>(R.id.btnWordShuffle).setOnClickListener {
             startActivity(Intent(this, WordShuffleActivity::class.java))
@@ -169,6 +171,32 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    // ---------- اندازه‌ی دقیق کیبورد ----------
+    private fun setupMetricsSection() {
+        val ids = listOf(R.id.edtMetricHeight, R.id.edtMetricToolbar, R.id.edtMetricGap, R.id.edtMetricText, R.id.edtMetricHint)
+        val fields = ids.map { findViewById<EditText>(it) }
+        fun fmt(v: Float?) = if (v == null) "" else if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()
+        fun load() {
+            val cur = listOf(
+                PrefsHelper.getMetricKeyboardHeightDp(this), PrefsHelper.getMetricToolbarHeightDp(this),
+                PrefsHelper.getMetricKeyGapDp(this), PrefsHelper.getMetricTextSp(this), PrefsHelper.getMetricHintSp(this)
+            )
+            fields.forEachIndexed { i, e -> e.setText(fmt(cur[i])) }
+        }
+        load()
+        findViewById<Button>(R.id.btnSaveMetrics).setOnClickListener {
+            val v = fields.map { it.text.toString().trim().replace(',', '.').toFloatOrNull()?.takeIf { n -> n >= 0f } }
+            PrefsHelper.setMetrics(this, v[0]?.coerceIn(120f, 600f), v[1]?.coerceIn(0f, 100f), v[2]?.coerceIn(0f, 30f), v[3]?.coerceIn(8f, 60f), v[4]?.coerceIn(4f, 30f))
+            load()
+            Toast.makeText(this, "ذخیره شد؛ دفعه‌ی بعد که کیبورد رو باز کنی اعمال می‌شه", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnResetMetrics).setOnClickListener {
+            PrefsHelper.setMetrics(this, null, null, null, null, null)
+            load()
+            Toast.makeText(this, "اندازه‌ها به پیش‌فرض برگشت", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // ---------- گردیِ کلیدها، لرزش و صدا ----------
     private fun setupFeedbackSection() {
         val seekCorner = findViewById<SeekBar>(R.id.seekKeyCorner)
@@ -182,6 +210,13 @@ class SettingsActivity : AppCompatActivity() {
         val txtVolume = findViewById<TextView>(R.id.txtSoundVolumeValue)
         val radio = findViewById<RadioGroup>(R.id.radioSoundStyle)
         val density = resources.displayMetrics.density
+
+        val chkGboard = findViewById<CheckBox>(R.id.chkGboardStyle)
+        chkGboard.isChecked = PrefsHelper.isGboardStyle(this)
+        chkGboard.setOnCheckedChangeListener { _, on ->
+            PrefsHelper.setGboardStyle(this, on)
+            Toast.makeText(this, "دفعه‌ی بعد که کیبورد رو باز کنی اعمال می‌شه", Toast.LENGTH_SHORT).show()
+        }
 
         fun updateCornerPreview(dp: Int) {
             txtCorner.text = "گردیِ گوشه‌ی کلیدها: $dp"
