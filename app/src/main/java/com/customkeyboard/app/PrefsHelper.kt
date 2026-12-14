@@ -345,6 +345,32 @@ object PrefsHelper {
         prefs(context).edit().putString(KEY_SPACE_LABEL, label).apply()
     }
 
+    // ظاهر شبیه Gboard (رنگ‌های تخت و مات، بدون عکس پس‌زمینه)، پیش‌فرض روشن
+    // اندازه‌های دقیق (واحد dp/sp)؛ مقدار منفی یعنی «پیش‌فرض»
+    private fun metric(context: Context, key: String): Float? =
+        prefs(context).getFloat("kbm_$key", -1f).takeIf { it >= 0f }
+
+    fun getMetricKeyboardHeightDp(context: Context) = metric(context, "height")
+    fun getMetricToolbarHeightDp(context: Context) = metric(context, "toolbar")
+    fun getMetricKeyGapDp(context: Context) = metric(context, "gap")
+    fun getMetricTextSp(context: Context) = metric(context, "text")
+    fun getMetricHintSp(context: Context) = metric(context, "hint")
+
+    fun setMetrics(context: Context, height: Float?, toolbar: Float?, gap: Float?, text: Float?, hint: Float?) {
+        prefs(context).edit()
+            .putFloat("kbm_height", height ?: -1f)
+            .putFloat("kbm_toolbar", toolbar ?: -1f)
+            .putFloat("kbm_gap", gap ?: -1f)
+            .putFloat("kbm_text", text ?: -1f)
+            .putFloat("kbm_hint", hint ?: -1f)
+            .apply()
+    }
+
+    fun isGboardStyle(context: Context): Boolean = prefs(context).getBoolean("gboard_style", true)
+    fun setGboardStyle(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("gboard_style", on).apply()
+    }
+
     fun isDarkMode(context: Context): Boolean {
         return prefs(context).getBoolean(KEY_DARK_MODE, true)
     }
