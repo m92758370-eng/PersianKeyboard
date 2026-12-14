@@ -42,6 +42,7 @@ class OverlapProjectActivity : AppCompatActivity() {
     private lateinit var edtMinLength: EditText
     private lateinit var btnFindOverlap: Button
     private lateinit var chkExactCount: CheckBox
+    private lateinit var chkVerbEnd: CheckBox
     private lateinit var progressBar: ProgressBar
     private lateinit var scrollRoot: ScrollView
     private lateinit var resultsHeading: TextView
@@ -65,6 +66,7 @@ class OverlapProjectActivity : AppCompatActivity() {
         edtMinLength = findViewById(R.id.edtMinLength)
         btnFindOverlap = findViewById(R.id.btnFindOverlap)
         chkExactCount = findViewById(R.id.chkExactCount)
+        chkVerbEnd = findViewById(R.id.chkVerbEnd)
         progressBar = findViewById(R.id.progressBarOverlap)
         scrollRoot = findViewById(R.id.scrollRoot)
         resultsHeading = findViewById(R.id.resultsHeading)
@@ -177,9 +179,11 @@ class OverlapProjectActivity : AppCompatActivity() {
 
         val textsSnapshot = parts.toList()
         val exact = chkExactCount.isChecked
+        val verbEnd = chkVerbEnd.isChecked
         executor.execute {
-            val phrases = if (exact) computeExactOverlaps(textsSnapshot, minLen)
+            var phrases = if (exact) computeExactOverlaps(textsSnapshot, minLen)
             else computeOverlaps(textsSnapshot, minLen)
+            if (verbEnd) phrases = keepCompleteSentences(phrases, minLen, exact)
             mainHandler.post {
                 progressBar.visibility = View.GONE
                 btnFindOverlap.isEnabled = true
@@ -307,6 +311,25 @@ class OverlapProjectActivity : AppCompatActivity() {
             }
         }
         return out
+    }
+
+    // «جمله‌ی کامل»: آخرش فعل باشه و قبل از فعل، حداقل یه کلمه‌ی غیرفعل (فاعل/نهاد) داشته باشه.
+    // تو حالت عادی، عبارت تا آخرین فعلش بریده می‌شه؛ تو حالت «دقیقاً N کلمه» فقط فیلتر می‌شه تا تعداد عوض نشه.
+    private fun keepCompleteSentences(phrases: List<String>, minLen: Int, exact: Boolean): List<String> {
+        val out = LinkedHashSet<String>()
+        for (phrase in phrases) {
+            val words = phrase.split(" ").filter { it.isNotEmpty() }
+            val lastVerb = words.indexOfLast { PersianGrammar.verbPerson(it) > 0 }
+            if (lastVerb < 1) continue // فعل نداره، یا فعل اولِ عبارته و چیزی قبلش نیست
+            if (exact && lastVerb != words.size - 1) continue
+            val sentence = words.subList(0, lastVerb + 1)
+            if (sentence.size < minLen) continue
+            // قبل از فعل‌ها حداقل یه کلمه‌ی غیرفعل (فاعل) هست؟
+            val hasSubject = sentence.subList(0, sentence.size - 1).any { PersianGrammar.verbPerson(it) == 0 }
+            if (!hasSubject) continue
+            out.add(sentence.joinToString(" "))
+        }
+        return out.toList()
     }
 
     private fun underlinedRed(text: String): SpannableStringBuilder {
