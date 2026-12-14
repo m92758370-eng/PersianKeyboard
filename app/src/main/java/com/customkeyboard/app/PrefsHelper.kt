@@ -47,6 +47,11 @@ object PrefsHelper {
     private const val KEY_LETTER_DUPLICATE_PERCENT = "letter_duplicate_percent"
     private const val KEY_LETTER_REMOVE_PERCENT = "letter_remove_percent"
     private const val KEY_WORDS_PER_PART = "words_per_part"
+    private const val KEY_KEY_CORNER_DP = "key_corner_dp"
+    private const val KEY_VIBRATION_MS = "vibration_ms"
+    private const val KEY_VIBRATION_STRENGTH = "vibration_strength"
+    private const val KEY_SOUND_VOLUME = "sound_volume"
+    private const val KEY_SOUND_STYLE = "sound_style"
 
     const val DEFAULT_DELAY_MS = 15L
     const val MIN_DELAY_MS = 5L
@@ -462,6 +467,34 @@ object PrefsHelper {
 
     fun setWordsPerPart(context: Context, count: Int) {
         prefs(context).edit().putInt(KEY_WORDS_PER_PART, count).apply()
+    }
+
+    // گردیِ گوشه‌ی کلیدها (dp)، پیش‌فرض ۶
+    fun getKeyCornerDp(context: Context): Int = prefs(context).getInt(KEY_KEY_CORNER_DP, 6)
+    fun setKeyCornerDp(context: Context, dp: Int) {
+        prefs(context).edit().putInt(KEY_KEY_CORNER_DP, dp.coerceIn(0, 24)).apply()
+    }
+
+    // لرزشِ ضربه: مدت (میلی‌ثانیه، ۰ = خاموش)، شدت (۱ تا ۱۰۰)
+    fun getVibrationMs(context: Context): Int = prefs(context).getInt(KEY_VIBRATION_MS, 0)
+    fun setVibrationMs(context: Context, ms: Int) {
+        prefs(context).edit().putInt(KEY_VIBRATION_MS, ms.coerceIn(0, 60)).apply()
+    }
+
+    fun getVibrationStrength(context: Context): Int = prefs(context).getInt(KEY_VIBRATION_STRENGTH, 60)
+    fun setVibrationStrength(context: Context, strength: Int) {
+        prefs(context).edit().putInt(KEY_VIBRATION_STRENGTH, strength.coerceIn(1, 100)).apply()
+    }
+
+    // صدای ضربه: بلندی (۰ تا ۱۰۰، ۰ = خاموش) و نوع (۰ نرم، ۱ تیز، ۲ ضربه‌ای)
+    fun getSoundVolume(context: Context): Int = prefs(context).getInt(KEY_SOUND_VOLUME, 0)
+    fun setSoundVolume(context: Context, volume: Int) {
+        prefs(context).edit().putInt(KEY_SOUND_VOLUME, volume.coerceIn(0, 100)).apply()
+    }
+
+    fun getSoundStyle(context: Context): Int = prefs(context).getInt(KEY_SOUND_STYLE, 0)
+    fun setSoundStyle(context: Context, style: Int) {
+        prefs(context).edit().putInt(KEY_SOUND_STYLE, style.coerceIn(0, 2)).apply()
     }
 
     fun resetKeyboardEditorLayout(context: Context) {
