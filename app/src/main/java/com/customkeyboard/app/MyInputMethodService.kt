@@ -46,7 +46,11 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 
     // همون فرمولِ ارتفاعِ CustomKeyboardView (230dp کلیدها + 42dp نوار بالا)، ضرب در مقیاسِ ذخیره‌شده
-    private fun keyboardHeightPx(scale: Float): Int = (272f * resources.displayMetrics.density * scale).toInt()
+    private fun keyboardHeightPx(scale: Float): Int {
+        val customDp = PrefsHelper.getMetricKeyboardHeightDp(this)
+        return if (customDp != null) (customDp * resources.displayMetrics.density).toInt()
+        else (272f * resources.displayMetrics.density * scale).toInt()
+    }
 
     override fun onCreateInputView(): View {
         keyboardView = CustomKeyboardView(this)
@@ -384,6 +388,7 @@ class MyInputMethodService : InputMethodService(), CustomKeyboardView.Listener {
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         keyboardView.refreshBackground()
+        applyKeyboardSizing()
         keyboardView.refreshAppearance()
         KeyFeedback.refresh(this)
         setupSideHandleTouch(leftHandle, isLeftSide = true)
