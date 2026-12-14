@@ -171,6 +171,118 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:text="گردیِ کلیدها، لرزش و صدا"
+            android:textStyle="bold"
+            android:textSize="18sp"
+            android:paddingBottom="8dp" />
+
+        <TextView
+            android:id="@+id/txtCornerValue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="گردیِ گوشه‌ی کلیدها: ۶" />
+
+        <SeekBar
+            android:id="@+id/seekKeyCorner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="24" />
+
+        <TextView
+            android:id="@+id/txtCornerPreview"
+            android:layout_width="64dp"
+            android:layout_height="44dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="ض"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp" />
+
+        <TextView
+            android:id="@+id/txtVibMsValue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="مدتِ لرزش: خاموش" />
+
+        <SeekBar
+            android:id="@+id/seekVibMs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="60" />
+
+        <TextView
+            android:id="@+id/txtVibStrengthValue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="شدتِ لرزش: ۶۰٪" />
+
+        <SeekBar
+            android:id="@+id/seekVibStrength"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="99" />
+
+        <TextView
+            android:id="@+id/txtSoundVolumeValue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="صدای ضربه: خاموش" />
+
+        <SeekBar
+            android:id="@+id/seekSoundVolume"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <RadioGroup
+            android:id="@+id/radioSoundStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioSoundSoft"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="نرم" />
+
+            <RadioButton
+                android:id="@+id/radioSoundSharp"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="تیز" />
+
+            <RadioButton
+                android:id="@+id/radioSoundThump"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="ضربه‌ای" />
+        </RadioGroup>
+
+        <Button
+            android:id="@+id/btnTestFeedback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="امتحانِ لرزش و صدا" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#CCCCCC"
+            android:layout_marginVertical="20dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:text="ابزارهای متنی"
             android:textStyle="bold"
             android:textSize="18sp"
